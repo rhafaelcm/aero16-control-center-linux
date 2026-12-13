@@ -112,8 +112,8 @@ attempts to return control to the firmware's gaming profile. That fallback
 supersedes the startup snapshot to avoid restoring an unsafe fixed mode.
 Temperature checks and userspace cleanup do not replace firmware protection.
 
-The original Qt applet is not validated on Plasma 6. A separate PyQt6 desktop
-interface is available; it uses the same service and independent fan mapping.
+The original Qt applet is not validated on Plasma 6. A native Rust desktop
+interface is available; it uses the same service and verified fan mapping.
 QML dependencies remain optional for building and testing the daemon.
 
 ## D-Bus API
@@ -199,44 +199,99 @@ fan stops, thermal aborts, or unexpected mode changes occurred. Firmware
 gaming mode was restored; subsequent RPMs returned to about 2100 per fan.
 
 
-## Qt 6 desktop interface
+## Native Rust desktop interface
 
-The tested Kubuntu installation already provides PyQt6 in system Python.
-Install the interface as the desktop user:
+The desktop interface is a native Rust/egui executable. It has no Python or Qt
+runtime dependency. The daemon and D-Bus protocol are unchanged. Building the
+GUI requires Rust 1.95 or later; the tested machine provides Rust 1.96.
 
 ```sh
 ./scripts/install-gui.sh
 ~/.local/bin/a15kb-gui
 ```
 
-Find **Aero 16 — Controle das fans** in the application menu. The installer
-writes only `~/.local/bin/a15kb-gui` and
-`${XDG_DATA_HOME:-~/.local/share}/applications/a15kb-fans.desktop`. It does not
-change the daemon, enable boot startup, or install another driver.
+Find **Aero Control** in the application menu. The installer builds the `gui`
+feature and installs the executable in `~/.local/bin`, its desktop entry in
+`${XDG_DATA_HOME:-~/.local/share}/applications`, and its icon in the matching
+`icons/hicolor/scalable/apps` directory. The executable replaces the previous
+Python frontend. No extra driver or boot-start setting is installed.
 
-The interface displays EC CPU/GPU temperatures, separate RPMs and the current
-firmware/manual profile. Each fan has its own 30–100% target; editing controls
-and opening the window do not write to the EC. **Aplicar comandos manuais**
-submits both values and selects fixed mode. **Automático · Normal/Gaming**
-returns control to the firmware. The daemon's 90 C thermal fallback remains
-active. Closing the window keeps the selected profile, as stated in the UI.
-Pending edits are never applied by polling.
+The frontend exposes four firmware/manual profiles: **Quiet**, **Normal**,
+**Gaming** and **Manual**. Both RPM readings remain separate. There is exactly
+one manual intensity control; the frontend cannot adjust fan commands
+independently. Applying Manual uses the scalar D-Bus property, setting both
+fans to the same command before enabling fixed mode. The separate-control API
+remains available to other clients, including the diagnostic tooling.
 
-Reads and writes run on a background thread with a three-second timeout per
-D-Bus subprocess. When communication fails, old RPMs are cleared and command
-buttons are disabled. If the daemon is stopped, **Iniciar serviço** requests
-system authentication to start the already-installed service. No elevation is
-requested merely to open the interface or adjust fans through D-Bus.
+The displayed 0–100 scale is an internal remapping of the controller's allowed
+30–100% range: `hardware = 0.30 + 0.70 * displayed / 100`. The hardware floor
+and raw command percentages are not displayed in the frontend. The inverse
+mapping accounts for upward rounding to the EC's 229-step scale so polling
+does not cause the displayed value to drift. In particular, displayed 0 is a
+minimum cooling command, not a fan-off command.
 
-Two Qt interaction tests use a fake backend and never write to the EC:
+Opening the application and moving its slider do not change hardware settings.
+Select a profile, adjust the single control if Manual is selected, then click
+**Aplicar perfil** (or Ctrl+Enter). Incoming sensor updates preserve unapplied
+edits. Closing the application keeps the selected profile. The daemon's manual
+thermal fallback remains active independently of the window.
+
+A worker thread communicates directly with the system D-Bus through the Rust
+client; the frontend does not launch busctl or parse CLI output. Sensor updates
+arrive every two seconds. Failed reads clear stale telemetry and disable apply.
+**Iniciar serviço** requests system authentication only when explicitly clicked.
+Starting the frontend does not require root. UI rendering sleeps between user
+input and data updates.
 
 ```sh
-QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -p test_gui.py
+cargo test --features gui --lib --bin a15kb-gui --jobs 2
+cargo clippy --features gui --lib --bin a15kb-gui -- -D warnings
 ```
 
-The interface was also checked against the real service with separate manual
-70/50 commands and a return to the original automatic profile. The desktop
-entry passed `desktop-file-validate`.
+Tests cover the full 0–100 conversion including EC quantization, a single
+linked manual command, explicit Quiet selection, slider endpoints, pending
+edits during polling, and error recovery. UI interaction tests use egui with a
+fake command channel and do not write to hardware.
 
-To remove the interface, delete the two user-local files above. The service
-and terminal controls are installed separately.
+The separate ignored hardware test requires the running service and the exact
+supported machine. It temporarily selects Quiet, then linked manual commands
+at displayed 0 and 50, checks both physical command registers, monitors
+sensors, and restores the previous firmware-controlled profile on exit:
+
+```sh
+cargo test --features gui --lib quiet_and_linked_manual_hardware -- --ignored --nocapture
+```
+
+For read-only visual inspection, `a15kb-gui --screenshot PATH.png` captures its
+own rendered window after connecting, then closes it. It does not apply a
+profile or generate a load. This is a rendering diagnostic, not a screenshot
+of unrelated desktop content.
+
+To remove the frontend, delete `~/.local/bin/a15kb-gui`, its desktop entry
+`a15kb-fans.desktop` and icon `aero-control.svg` from the user data directories
+above. The daemon and terminal controls are installed separately.
+
+
+### Rust frontend hardware validation — 2026-12-13
+
+All eleven non-hardware Rust tests passed, including both headless UI interaction
+tests. Clippy passed with warnings denied. The separate ignored hardware test
+was deliberately run once and passed, with the original Gaming mode restored.
+CPU stayed at or below 51 C and GPU at or below 47 C.
+
+The Quiet flag remained selected during a five-second idle check. RPM readings
+decreased and included a stopped-fan reading of zero. The EC also reported
+transient readings of exactly 7000 during this transition; these are retained
+as observed telemetry and have not been established as real physical speeds.
+This check does not characterize the entire Quiet curve or its CPU/GPU
+performance limits.
+
+At displayed manual 0, both EC command registers read 69, and the fans reached
+about 2484 / 2469 RPM after five seconds. At displayed manual 50, both registers
+read 149 and the fans reached about 4400 / 4364 RPM after five seconds. Equal
+commands do not imply identical measured RPM. The original firmware Gaming
+profile was restored and checked after the test.
+
+The optimized executable replaced the installed Python frontend. Its desktop
+entry passed validation. The application was visually checked using a capture
+of its own live rendered window with all four metrics and profile controls.

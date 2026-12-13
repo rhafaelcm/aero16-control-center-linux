@@ -32,6 +32,8 @@ use std::fmt::{Display, Formatter};
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
+#[cfg(feature = "gui")]
+pub mod desktop;
 mod diagnostics;
 mod ec;
 mod hardware;

@@ -11,9 +11,17 @@ fs2 = "0.4"
 signal-hook = "0.3"
 qmetaobject = { version = "0.2", optional = true }
 cstr = { version = "0.2", optional = true }
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit"], optional = true }
+png = { version = "0.18", optional = true }
 
 [features]
 qml = ["dep:qmetaobject", "dep:cstr"]
+gui = ["dep:eframe", "dep:png"]
+
+[[bin]]
+name = "a15kb-gui"
+path = "src/bin/a15kb-gui.rs"
+required-features = ["gui"]
 
 [build-dependencies]
 dbus-codegen = "0.10"

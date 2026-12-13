@@ -4,7 +4,8 @@ This branch adds **experimental AERO 16 KE5 / P86VE / BIOS FB12** support,
 read-only diagnostics, a bounded hardware test, separate fan controls and a CLI.
 See [the Aero 16 guide](docs/AERO-16-KE5.md) before installation. Boot startup is
 now opt-in (`--enable`); the default installer starts the service for this session.
-A separate PyQt6 desktop interface is available via `./scripts/install-gui.sh`.
+A native Rust desktop interface with Quiet/Normal/Gaming/Manual profiles and
+one linked control for both fans is available via `./scripts/install-gui.sh`.
 The original Qt applet is not validated on Plasma 6.
 
 A15KB consists allows convienent control of Gigabyte AERO 15 KB laptops' fans on Linux. 

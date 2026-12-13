@@ -20,6 +20,7 @@ install -Dm755 scripts/prepare-ec.sh "$stage/usr/libexec/$package/prepare-ec"
 install -Dm644 packaging/system/$package.service "$stage/usr/lib/systemd/system/$package.service"
 appid=io.github.rhafaelcm.Aero16ControlCenterLinux
 install -Dm644 "packaging/system/$appid.desktop" "$stage/usr/share/applications/$appid.desktop"
+install -Dm644 "packaging/system/$appid.UpdateCheck.desktop" "$stage/etc/xdg/autostart/$appid.UpdateCheck.desktop"
 install -Dm644 "packaging/system/$appid.policy" "$stage/usr/share/polkit-1/actions/$appid.policy"
 mkdir -p "$stage/usr/share/metainfo"
 # Checkout and build steps can run with different owners in CI containers.
@@ -48,6 +49,7 @@ mkdir -p "$stage/usr/share/dbus-1/system.d"
 if [ "$format" = deb ]; then
     sed 's/@ADMIN_GROUP@/sudo/g' packaging/system/dbus.conf.in > "$stage/usr/share/dbus-1/system.d/$appid.conf"
     mkdir -p "$stage/DEBIAN" "$PWD/.packaging/debian"
+    printf '/etc/xdg/autostart/%s.UpdateCheck.desktop\n' "$appid" > "$stage/DEBIAN/conffiles"
     printf 'Source: %s\n\nPackage: %s\nArchitecture: any\nDescription: Aero 16 controls\n' "$package" "$package" > "$PWD/.packaging/debian/control"
     deps=$(cd .packaging && dpkg-shlibdeps -O -e"$stage/usr/bin/$package" -e"$stage/usr/bin/aero16ctl" -e"$stage/usr/libexec/$package/daemon" -e"$stage/usr/libexec/$package/update-helper" | sed -n 's/^shlibs:Depends=//p')
     cat > "$stage/DEBIAN/control" <<CONTROL

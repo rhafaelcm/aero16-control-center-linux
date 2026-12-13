@@ -42,6 +42,7 @@ cp -a . %{buildroot}/
 
 %files
 %defattr(-,root,root,-)
+%config(noreplace) /etc/xdg/autostart/io.github.rhafaelcm.Aero16ControlCenterLinux.UpdateCheck.desktop
 /usr/bin/aero16-control-center-linux
 /usr/bin/aero16ctl
 /usr/libexec/aero16-control-center-linux/

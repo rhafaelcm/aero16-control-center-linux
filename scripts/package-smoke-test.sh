@@ -22,8 +22,10 @@ fi
 [ -f /usr/lib/systemd/system/$package.service ]
 [ -f /usr/share/applications/io.github.rhafaelcm.Aero16ControlCenterLinux.desktop ]
 [ -x /usr/libexec/$package/update-helper ]
+[ -f /etc/xdg/autostart/io.github.rhafaelcm.Aero16ControlCenterLinux.UpdateCheck.desktop ]
 systemd-analyze verify --man=no /usr/lib/systemd/system/$package.service
 if [ "$format" = deb ]; then apt-get purge --yes "$package"; else dnf remove --assumeyes "$package"; fi
 [ ! -e /usr/lib/systemd/system/$package.service ]
 [ ! -e /usr/bin/$package ]
 [ ! -e /usr/share/applications/io.github.rhafaelcm.Aero16ControlCenterLinux.desktop ]
+[ ! -e /etc/xdg/autostart/io.github.rhafaelcm.Aero16ControlCenterLinux.UpdateCheck.desktop ]

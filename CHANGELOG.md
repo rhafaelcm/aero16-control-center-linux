@@ -2,11 +2,20 @@
 
 Este projeto usa versionamento semântico e tags `vMAJOR.MINOR.PATCH`.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-13
+
+### Adicionado
+
+- Versão instalada e botão de verificação manual sempre visíveis acima da área de rolagem.
+- Download e instalação automáticos após uma consulta válida encontrar versão nova, com autenticação administrativa pelo Linux.
+- Verificação em segundo plano ao entrar na sessão gráfica; a janela aparece quando há uma atualização para instalar.
+- Bloqueios de concorrência por usuário e no auxiliar administrativo para evitar instalações simultâneas.
 
 ### Alterado
 
 - CI automática limitada a pull requests, com cancelamento de execuções anteriores do mesmo PR. Tags continuam executando testes, pacotes e publicação em um único workflow Release, sem duplicação por push em branches.
+- Consulta ao GitHub a cada abertura do aplicativo e no login, sem esperar a expiração do cache de 24 horas. O cache serve para exibição e não autoriza instalação sem uma consulta nova.
+- Estado de ventilação exibido como "Perfil sincronizado", separado do estado de atualização do aplicativo.
 
 ## [1.0.1] - 2026-12-13
 

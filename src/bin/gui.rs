@@ -163,6 +163,7 @@ fn muted(text: &str, size: f32) -> RichText {
 
 struct AeroApp {
     supported: bool,
+    background: bool,
     releases: gui_updates::UpdatesUi,
     model: Model,
     worker: Option<Worker>,
@@ -174,7 +175,7 @@ struct AeroApp {
 }
 
 impl AeroApp {
-    fn new(ctx: &egui::Context, capture: Option<PathBuf>) -> Self {
+    fn new(ctx: &egui::Context, capture: Option<PathBuf>, background: bool) -> Self {
         configure_style(ctx);
         let supported = desktop::check_hardware();
         let mut model = Model::default();
@@ -183,9 +184,14 @@ impl AeroApp {
         }
         Self {
             supported: supported.is_ok(),
-            releases: gui_updates::UpdatesUi::new(ctx),
+            background,
+            releases: if capture.is_some() {
+                gui_updates::UpdatesUi::default()
+            } else {
+                gui_updates::UpdatesUi::new(ctx)
+            },
             model,
-            worker: supported.is_ok().then(|| Worker::new(ctx.clone())),
+            worker: (supported.is_ok() && !background).then(|| Worker::new(ctx.clone())),
             capture,
             capture_done: Arc::new(AtomicBool::new(false)),
             started: Instant::now(),
@@ -476,7 +482,7 @@ impl AeroApp {
                             11.0,
                         ));
                     } else {
-                        ui.label(RichText::new("Tudo atualizado").size(12.0));
+                        ui.label(RichText::new("Perfil sincronizado").size(12.0));
                         ui.label(muted("Monitoramento em tempo real", 11.0));
                     }
                 });
@@ -533,7 +539,7 @@ impl AeroApp {
             ui.horizontal(|ui| {
                 ui.label(muted("Fechar a janela mantém o perfil aplicado.", 11.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    self.releases.launcher(ui);
+                    ui.label(muted("AERO 16 KE5 · FB12", 11.0));
                 });
             });
         });
@@ -546,6 +552,17 @@ impl AeroApp {
 impl eframe::App for AeroApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.releases.logic(ctx);
+        if self.background {
+            if self.releases.open {
+                self.background = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                if self.supported {
+                    self.worker = Some(Worker::new(ctx.clone()));
+                }
+            } else if self.releases.background_finished() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
         if let Some(worker) = &self.worker {
             while let Ok(update) = worker.updates.try_recv() {
                 self.model.receive(update.result, update.applied);
@@ -579,6 +596,8 @@ impl eframe::App for AeroApp {
         }
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.releases.toolbar(ui);
+        ui.separator();
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| self.draw(ui));
@@ -686,21 +705,29 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     if std::env::args().nth(1).as_deref() == Some("--help") {
-        println!("Usage: aero16-control-center-linux [--version | --help | --screenshot PATH]");
+        println!("Usage: aero16-control-center-linux [--version | --help | --background-update | --screenshot PATH]");
         return Ok(());
     }
     let mut args = std::env::args().skip(1);
+    let mut background = false;
     let capture = match args.next().as_deref() {
         None => None,
+        Some("--background-update") => {
+            background = true;
+            None
+        }
         Some("--screenshot") => Some(PathBuf::from(
             args.next()
                 .ok_or_else(|| anyhow::anyhow!("missing screenshot path"))?,
         )),
-        Some(_) => anyhow::bail!("Usage: aero16-control-center-linux [--screenshot PATH]"),
+        Some(_) => anyhow::bail!(
+            "Usage: aero16-control-center-linux [--background-update | --screenshot PATH]"
+        ),
     };
     anyhow::ensure!(args.next().is_none(), "too many arguments");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_visible(!background)
             .with_title("Aero 16 Control Center")
             .with_app_id("io.github.rhafaelcm.Aero16ControlCenterLinux")
             .with_icon(app_icon())
@@ -712,7 +739,7 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         "Aero 16 Control Center",
         options,
-        Box::new(move |cc| Ok(Box::new(AeroApp::new(&cc.egui_ctx, capture)))),
+        Box::new(move |cc| Ok(Box::new(AeroApp::new(&cc.egui_ctx, capture, background)))),
     )
     .map_err(|error| anyhow::anyhow!("{error}"))
 }
@@ -745,6 +772,7 @@ mod tests {
         (
             AeroApp {
                 supported: true,
+                background: false,
                 releases: gui_updates::UpdatesUi::default(),
                 model,
                 worker: Some(worker),

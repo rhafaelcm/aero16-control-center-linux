@@ -113,9 +113,6 @@ pub fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
-pub fn should_check(last: Option<u64>, current: u64) -> bool {
-    last.is_none_or(|last| last > current || current - last >= 24 * 60 * 60)
-}
 fn agent(seconds: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(seconds)))
@@ -191,8 +188,8 @@ pub fn check() -> Result<Check> {
         Format::detect().ok(),
     )
 }
-/// Record attempts as well as successes so offline launches do not repeatedly
-/// query GitHub. Explicit checks always bypass the daily scheduling gate.
+/// Cache status for display; each application launch or manual check queries
+/// fresh metadata before deciding whether to install an update.
 pub fn check_and_cache() -> Result<Check> {
     match check() {
         Ok(check) => {
@@ -215,11 +212,14 @@ pub fn check_and_cache() -> Result<Check> {
         }
     }
 }
-fn cache_path() -> Option<PathBuf> {
+pub fn cache_directory() -> Option<PathBuf> {
     std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .map(|base| base.join(PACKAGE).join("updates.json"))
+        .map(|base| base.join(PACKAGE))
+}
+fn cache_path() -> Option<PathBuf> {
+    cache_directory().map(|base| base.join("updates.json"))
 }
 pub fn load_cache() -> Option<Check> {
     serde_json::from_slice(&fs::read(cache_path()?).ok()?).ok()
@@ -347,6 +347,32 @@ pub fn install(version_text: &str) -> Result<()> {
         "Apenas versões estáveis são aceitas"
     );
     let format = Format::detect()?;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+    let base = Path::new("/var/cache/aero16-control-center-linux");
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(base)
+        .or_else(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        })?;
+    let metadata = fs::symlink_metadata(base)?;
+    ensure!(
+        metadata.is_dir() && metadata.uid() == 0 && metadata.mode() & 0o022 == 0,
+        "Diretório de atualização inseguro"
+    );
+    let install_lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(base.join("install.lock"))?;
+    fs2::FileExt::try_lock_exclusive(&install_lock)
+        .context("Outra atualização já está em andamento. Aguarde e tente novamente.")?;
     ensure!(
         version > installed_version(format)?,
         "A versão solicitada não é mais recente que a instalada"
@@ -371,23 +397,6 @@ pub fn install(version_text: &str) -> Result<()> {
     ensure!(
         package.size > 0 && package.size <= MAX_PACKAGE && sums.size <= 65536,
         "Tamanho do arquivo inválido"
-    );
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-    let base = Path::new("/var/cache/aero16-control-center-linux");
-    fs::DirBuilder::new()
-        .mode(0o700)
-        .create(base)
-        .or_else(|e| {
-            if e.kind() == std::io::ErrorKind::AlreadyExists {
-                Ok(())
-            } else {
-                Err(e)
-            }
-        })?;
-    let metadata = fs::symlink_metadata(base)?;
-    ensure!(
-        metadata.is_dir() && metadata.uid() == 0 && metadata.mode() & 0o022 == 0,
-        "Diretório de atualização inseguro"
     );
     let stage = tempfile::tempdir_in(base)?;
     let file = stage.path().join(&name);
@@ -440,13 +449,6 @@ mod tests {
             Format::Deb.asset_name(&Version::new(1, 0, 0)),
             "aero16-control-center-linux_1.0.0_amd64.deb"
         );
-    }
-    #[test]
-    fn daily_checks_are_bounded_and_manual_can_bypass() {
-        assert!(should_check(None, 100));
-        assert!(!should_check(Some(100), 101));
-        assert!(should_check(Some(100), 86500));
-        assert!(should_check(Some(200), 100));
     }
     #[test]
     fn semver_and_release_validation() {

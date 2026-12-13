@@ -9,7 +9,7 @@ a partir de um DEB já baixado. Ele não é executado silenciosamente pelo pacot
 não procura arquivos nas pastas de outros usuários.
 
 ```bash
-./scripts/migrate-legacy.sh /caminho/aero16-control-center-linux_1.0.1_amd64.deb
+./scripts/migrate-legacy.sh /caminho/aero16-control-center-linux_1.1.0_amd64.deb
 ```
 
 O script verifica a identidade do DEB, cria um backup dos caminhos legados
@@ -30,5 +30,5 @@ systemctl is-active aero16-control-center-linux.service
 systemctl is-enabled aero16-control-center-linux.service
 ```
 
-O resultado esperado é versão 1.0.1, serviço ativo e habilitado, além de um único
+O resultado esperado é versão 1.1.0, serviço ativo e habilitado, além de um único
 atalho global **Aero 16 Control Center**. A pasta de backup não é publicada no Git.

@@ -3,15 +3,17 @@
 aero16-control-center-linux \- native Aero 16 cooling desktop application
 .SH SYNOPSIS
 .B aero16-control-center-linux
-.RI [ --version " | " --help " | " --screenshot " " path.png ]
+.RI [ --version " | " --help " | " --background-update " | " --screenshot " " path.png ]
 .SH DESCRIPTION
 Displays temperatures and separate RPMs, and offers Quiet, Normal, Gaming
 and linked Manual controls. Editing the slider does not apply changes:
 select Apply profile or press Ctrl+Enter.
 Closing the window keeps the applied profile.
 .PP
-The About and updates panel checks stable releases and offers package
-installation after explicit confirmation and system authentication.
+The fixed toolbar displays the installed version and a manual update button.
+Stable releases are checked on launch and at graphical login. A newer compatible
+package is downloaded, verified and installed with system authentication.
+The application reopens after a successful update.
 .SH OPTIONS
 .TP
 .B --version
@@ -20,9 +22,13 @@ Print the version and exit without accessing hardware.
 .B --help
 Print command usage.
 .TP
+.B --background-update
+Check updates in a hidden window. Exit if no update is available or the
+network is unavailable. Show the window when installation requires attention.
+.TP
 .B --screenshot path.png
 Capture this application's rendered window and close it. Does not apply
-a profile or capture unrelated desktop content.
+a profile, check updates or capture unrelated desktop content.
 .SH COMPATIBILITY
 GIGABYTE AERO 16 KE5 / P86VE / BIOS FB12, Linux x86_64 with systemd,
 D-Bus and the ec_sys kernel module.

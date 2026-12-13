@@ -34,13 +34,26 @@ jobs:
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           shared-key: packages-${{ matrix.format }}
+          cache-on-failure: true
       - name: Validate tag/version agreement
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
           test "$GITHUB_REF_NAME" = "v$version"
       - name: Build package
-        run: ./scripts/build-packages.sh '${{ matrix.format }}'
+        run: |
+          set -o pipefail
+          status=0
+          ./scripts/build-packages.sh '${{ matrix.format }}' 2>&1 | tee package-build.log || status=$?
+          if [ "$status" -ne 0 ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          message = '\n'.join(Path('package-build.log').read_text(errors='replace').splitlines()[-60:])[-12000:]
+          message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Package build failed::' + message)
+          PY
+          fi
+          exit "$status"
       - name: Check desktop entry
         run: desktop-file-validate packaging/system/*.desktop
       - name: Validate Debian package

@@ -22,13 +22,20 @@ appid=io.github.rhafaelcm.Aero16ControlCenterLinux
 install -Dm644 "packaging/system/$appid.desktop" "$stage/usr/share/applications/$appid.desktop"
 install -Dm644 "packaging/system/$appid.policy" "$stage/usr/share/polkit-1/actions/$appid.policy"
 mkdir -p "$stage/usr/share/metainfo"
-release_date=$(date -u -d "@${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}" +%F)
+# Checkout and build steps can run with different owners in CI containers.
+# Trust only this checkout for this command, without changing global Git config.
+source_epoch=${SOURCE_DATE_EPOCH:-}
+if [ -z "$source_epoch" ]; then
+    source_epoch=$(git -c safe.directory="$PWD" log -1 --format=%ct)
+fi
+case "$source_epoch" in ''|*[!0-9]*) echo 'Invalid SOURCE_DATE_EPOCH or Git commit timestamp' >&2; exit 1 ;; esac
+release_date=$(date -u -d "@$source_epoch" +%F)
 sed "s/@VERSION@/$version/g; s/@DATE@/$release_date/g" "packaging/system/$appid.metainfo.xml" > "$stage/usr/share/metainfo/$appid.metainfo.xml"
 install -Dm644 assets/aero-control.svg "$stage/usr/share/icons/hicolor/scalable/apps/$appid.svg"
 install -Dm644 README.md "$stage/usr/share/doc/$package/README.md"
 install -Dm644 LICENSE "$stage/usr/share/doc/$package/copyright"
 gzip -9nc CHANGELOG.md > "$stage/usr/share/doc/$package/changelog.upstream.gz"
-change_date=$(date -Ru -d "@${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}")
+change_date=$(date -Ru -d "@$source_epoch")
 printf '%s (%s) stable; urgency=medium\n\n  * Native Aero 16 control center release. See changelog.upstream.gz.\n\n -- Rhafael da Costa Martins <rhafaelcm@msn.com>  %s\n' "$package" "$version" "$change_date" | gzip -9n > "$stage/usr/share/doc/$package/changelog.gz"
 python3 scripts/third-party-notices.py > "$stage/usr/share/doc/$package/THIRD-PARTY-NOTICES"
 gzip -9n "$stage/usr/share/doc/$package/THIRD-PARTY-NOTICES"

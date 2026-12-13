@@ -10,8 +10,8 @@ Repositório: https://github.com/rhafaelcm/aero16-control-center-linux
 5. Crie e envie a tag anotada da versão:
 
 ```bash
-git tag -a v1.0.0 -m "Aero 16 Control Center Linux 1.0.0"
-git push origin v1.0.0
+git tag -a v1.0.1 -m "Aero 16 Control Center Linux 1.0.1"
+git push origin v1.0.1
 ```
 
 O workflow Release valida a versão, executa as verificações, gera o DEB e o RPM,

@@ -2,6 +2,13 @@
 
 Este projeto usa versionamento semântico e tags `vMAJOR.MINOR.PATCH`.
 
+## [1.0.1] - 2026-12-13
+
+### Corrigido
+
+- Compatibilidade da validação do script de migração com ShellCheck 0.9 do Ubuntu 24.04: a função de recuperação é chamada indiretamente pelo trap de saída. A exceção fica restrita a essa função, sem alterar o comportamento da migração.
+- Registro da versão do ShellCheck nos logs da CI para facilitar a reprodução de falhas entre ambientes.
+
 ## [1.0.0] - 2026-12-13
 
 Primeira versão distribuída como **Aero 16 Control Center Linux**, baseada em mjguynn/a15kb.

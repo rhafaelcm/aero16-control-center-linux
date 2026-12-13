@@ -44,13 +44,13 @@ Baixe o pacote da sua distribuição em **[Releases](https://github.com/rhafaelc
 ### Ubuntu, Kubuntu e Debian
 
 ```bash
-sudo apt install ./aero16-control-center-linux_1.0.0_amd64.deb
+sudo apt install ./aero16-control-center-linux_1.0.1_amd64.deb
 ```
 
 ### Fedora
 
 ```bash
-sudo dnf install ./aero16-control-center-linux-1.0.0-1.x86_64.rpm
+sudo dnf install ./aero16-control-center-linux-1.0.1-1.x86_64.rpm
 ```
 
 O pacote instala a aplicação no menu como **Aero 16 Control Center**, seu ícone e o serviço **`aero16-control-center-linux.service`**. Na primeira instalação o serviço é habilitado no boot e iniciado. A interface não abre automaticamente durante a instalação.

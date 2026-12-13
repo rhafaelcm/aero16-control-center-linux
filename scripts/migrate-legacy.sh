@@ -22,7 +22,9 @@ if [ "${1:-}" = --root ]; then
         if [ -e "/$relative" ]; then set -- "$@" "$relative"; fi
     done
     tar -C / -cpf "$backup/system.tar" "$@"
-    # shellcheck disable=SC2329 # invoked by the EXIT trap
+    # Invoked indirectly by the EXIT trap; ShellCheck 0.9 reports SC2317,
+    # while newer versions report SC2329 for this same callback.
+    # shellcheck disable=SC2317,SC2329
     rollback() {
         echo "Migration failed; restoring legacy installation from $backup" >&2
         systemctl disable --now "$package.service" 2>/dev/null || true

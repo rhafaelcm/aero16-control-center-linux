@@ -23,5 +23,6 @@ jobs:
       - run: python3 -m unittest discover -s packaging/tests -p 'test_*.py'
       - name: Shell and desktop validation
         run: |
+          shellcheck --version
           shellcheck scripts/*.sh packaging/deb/* packaging/rpm/*.sh
           desktop-file-validate packaging/system/*.desktop

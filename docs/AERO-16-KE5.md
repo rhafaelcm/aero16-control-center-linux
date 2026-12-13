@@ -112,9 +112,9 @@ attempts to return control to the firmware's gaming profile. That fallback
 supersedes the startup snapshot to avoid restoring an unsafe fixed mode.
 Temperature checks and userspace cleanup do not replace firmware protection.
 
-The original Qt applet uses qmetaobject/Qt 5 and is not validated on Plasma 6.
-Use the CLI on Kubuntu with Plasma 6. QML dependencies are optional so building
-and testing the daemon does not require a Qt 5 development environment.
+The original Qt applet is not validated on Plasma 6. A separate PyQt6 desktop
+interface is available; it uses the same service and independent fan mapping.
+QML dependencies remain optional for building and testing the daemon.
 
 ## D-Bus API
 
@@ -197,3 +197,46 @@ Maximum temperatures were EC CPU **49 C**, native CPU **50 C**, GPU **46 C**.
 Both fans settled near 5000 RPM at the manual 80% commands. No sensor errors,
 fan stops, thermal aborts, or unexpected mode changes occurred. Firmware
 gaming mode was restored; subsequent RPMs returned to about 2100 per fan.
+
+
+## Qt 6 desktop interface
+
+The tested Kubuntu installation already provides PyQt6 in system Python.
+Install the interface as the desktop user:
+
+```sh
+./scripts/install-gui.sh
+~/.local/bin/a15kb-gui
+```
+
+Find **Aero 16 — Controle das fans** in the application menu. The installer
+writes only `~/.local/bin/a15kb-gui` and
+`${XDG_DATA_HOME:-~/.local/share}/applications/a15kb-fans.desktop`. It does not
+change the daemon, enable boot startup, or install another driver.
+
+The interface displays EC CPU/GPU temperatures, separate RPMs and the current
+firmware/manual profile. Each fan has its own 30–100% target; editing controls
+and opening the window do not write to the EC. **Aplicar comandos manuais**
+submits both values and selects fixed mode. **Automático · Normal/Gaming**
+returns control to the firmware. The daemon's 90 C thermal fallback remains
+active. Closing the window keeps the selected profile, as stated in the UI.
+Pending edits are never applied by polling.
+
+Reads and writes run on a background thread with a three-second timeout per
+D-Bus subprocess. When communication fails, old RPMs are cleared and command
+buttons are disabled. If the daemon is stopped, **Iniciar serviço** requests
+system authentication to start the already-installed service. No elevation is
+requested merely to open the interface or adjust fans through D-Bus.
+
+Two Qt interaction tests use a fake backend and never write to the EC:
+
+```sh
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -p test_gui.py
+```
+
+The interface was also checked against the real service with separate manual
+70/50 commands and a return to the original automatic profile. The desktop
+entry passed `desktop-file-validate`.
+
+To remove the interface, delete the two user-local files above. The service
+and terminal controls are installed separately.

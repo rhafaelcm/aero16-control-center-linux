@@ -2,17 +2,25 @@
 
 Repositório: https://github.com/rhafaelcm/aero16-control-center-linux
 
-1. Atualize a versão do pacote em `Cargo.toml` e acrescente uma seção correspondente
-   em `CHANGELOG.md`. Os metadados e nomes dos pacotes são derivados dessa versão.
-2. Execute os testes Rust, Clippy e os testes de ciclo de vida em `packaging/tests`.
+1. Atualize a versão do pacote em `Cargo.toml` e `Cargo.lock` e acrescente uma seção
+   correspondente em `CHANGELOG.md`. Os metadados e nomes dos pacotes são derivados
+   dessa versão.
+2. Execute os testes Rust, Clippy e os testes de ciclo de vida e publicação em
+   `packaging/tests`. Se houver um pull request, aguarde sua CI ficar verde.
 3. Faça commit e publique `main` com `git push origin main`.
-4. Aguarde a CI, incluindo os dois pacotes, ficar verde.
-5. Crie e envie a tag anotada da versão:
+4. Crie e envie a tag anotada correspondente à versão de `Cargo.toml`:
 
 ```bash
-git tag -a v1.0.1 -m "Aero 16 Control Center Linux 1.0.1"
-git push origin v1.0.1
+version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+git tag -a "v$version" -m "Aero 16 Control Center Linux $version"
+git push origin "v$version"
 ```
+
+Pushes de commits em branches não iniciam workflows. Pull requests executam a CI;
+um novo commit no mesmo PR cancela a execução anterior caso ainda esteja rodando.
+O envio de uma tag de versão inicia uma única execução do workflow Release,
+que reúne testes, empacotamento e publicação. Os workflows reutilizáveis de
+qualidade e pacotes são jobs dessa execução, sem gatilhos independentes.
 
 O workflow Release valida a versão, executa as verificações, gera o DEB e o RPM,
 e publica ambos com `SHA256SUMS`. O Release fica em draft até os arquivos estarem

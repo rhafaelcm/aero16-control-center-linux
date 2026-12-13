@@ -2,6 +2,12 @@
 
 Este projeto usa versionamento semântico e tags `vMAJOR.MINOR.PATCH`.
 
+## [Unreleased]
+
+### Alterado
+
+- CI automática limitada a pull requests, com cancelamento de execuções anteriores do mesmo PR. Tags continuam executando testes, pacotes e publicação em um único workflow Release, sem duplicação por push em branches.
+
 ## [1.0.1] - 2026-12-13
 
 ### Corrigido

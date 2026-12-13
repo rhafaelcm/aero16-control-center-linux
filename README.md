@@ -2,7 +2,7 @@
 
 # Aero 16 Control Center Linux
 
-[![CI](https://github.com/rhafaelcm/aero16-control-center-linux/actions/workflows/ci.yml/badge.svg)](https://github.com/rhafaelcm/aero16-control-center-linux/actions/workflows/ci.yml)
+[![Release workflow](https://github.com/rhafaelcm/aero16-control-center-linux/actions/workflows/release.yml/badge.svg)](https://github.com/rhafaelcm/aero16-control-center-linux/actions/workflows/release.yml)
 [![Release](https://img.shields.io/github/v/release/rhafaelcm/aero16-control-center-linux)](https://github.com/rhafaelcm/aero16-control-center-linux/releases)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green.svg)](LICENSE)
 

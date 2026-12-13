@@ -48,7 +48,7 @@ jobs:
             const body = next < 0 ? tail : tail.slice(0, next);
             const params = {...context.repo, tag_name: tag};
             let release;
-            try { release = (await github.rest.repos.getReleaseByTag(params)).data; }
+            try { release = (await github.rest.repos.getReleaseByTag({...context.repo, tag})).data; }
             catch (error) { if (error.status !== 404) throw error; }
             if (release && !release.draft) throw new Error('Published releases are immutable; create a new version');
             if (!release) release = (await github.rest.repos.createRelease({...params, name: `Aero 16 Control Center ${version}`, body, draft: true, prerelease: false})).data;

@@ -21,6 +21,8 @@ jobs:
       - run: cargo clippy --locked --features gui --bins --lib -- -D warnings
       - run: cargo test --locked --features gui --bins --lib
       - run: python3 -m unittest discover -s packaging/tests -p 'test_*.py'
+      - name: Release publication tests
+        run: node --test packaging/tests/*.test.cjs
       - name: Shell and desktop validation
         run: |
           shellcheck --version

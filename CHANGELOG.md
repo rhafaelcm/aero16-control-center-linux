@@ -8,6 +8,7 @@ Este projeto usa versionamento semântico e tags `vMAJOR.MINOR.PATCH`.
 
 - Compatibilidade da validação do script de migração com ShellCheck 0.9 do Ubuntu 24.04: a função de recuperação é chamada indiretamente pelo trap de saída. A exceção fica restrita a essa função, sem alterar o comportamento da migração.
 - Registro da versão do ShellCheck nos logs da CI para facilitar a reprodução de falhas entre ambientes.
+- Parâmetro da API usado para consultar um Release pela tag, com testes da publicação dos pacotes, checksums e recuperação de drafts incompletos.
 
 ## [1.0.0] - 2026-12-13
 

@@ -174,3 +174,26 @@ about **4667 / 3642 RPM** after six seconds. A tuple containing an invalid
 service with SIGTERM restored the startup flags and both setpoints; it was
 restarted in the original automatic gaming profile. `a15kbctl status` worked
 as the normal desktop user. Boot startup remained disabled.
+
+
+## Bounded CPU load test
+
+Run `./diagnostics/load-test.py --dry-run` to check the baseline without changing
+fan commands or generating load. `./diagnostics/load-test.py` runs eight seconds
+of fan warm-up, two 30-second load stages (2 and 4 lower-priority Python workers,
+each limited to approximately 60% duty), then eight seconds of cooldown.
+Both fan commands are 80% during the test. This is limited CPU load, not a
+full CPU/GPU stress test. Mains power and a baseline below 65 C are required.
+
+The script samples the EC temperatures and RPM plus Linux's native coretemp
+sensor every second. It stops at 85 C, an invalid sensor value, a fan RPM
+outside 501–9999, an unexpected fan mode, or a D-Bus error. Cleanup stops all
+workers before restoring the original normal/gaming firmware profile. The
+stored manual setpoints remain at 80%; they are inactive in firmware mode.
+Stopping the daemon still restores its original startup snapshot.
+
+On 2026-12-13 the complete run recorded 76 warm-up/load/cooldown samples.
+Maximum temperatures were EC CPU **49 C**, native CPU **50 C**, GPU **46 C**.
+Both fans settled near 5000 RPM at the manual 80% commands. No sensor errors,
+fan stops, thermal aborts, or unexpected mode changes occurred. Firmware
+gaming mode was restored; subsequent RPMs returned to about 2100 per fan.

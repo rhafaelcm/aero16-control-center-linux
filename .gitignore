@@ -1,3 +1,6 @@
 target/
-Cargo.lock
 *.so
+
+# Hardware dumps are machine-specific and stay local.
+diagnostics/local/
+__pycache__/

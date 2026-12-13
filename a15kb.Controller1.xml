@@ -8,7 +8,7 @@
     <property name="FanMode" type="y" access="readwrite">
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="false"/>
       <doc>
-        <doc:summary>The fan mode: 0 = normal, 1 = quiet, 2 = gaming, 3 = fixed, anything else = unknown.</doc:summary>
+        <doc:summary>The fan mode: 0 = quiet, 1 = normal, 2 = gaming, 3 = fixed, anything else = unknown.</doc:summary>
       </doc>
     </property>
 
@@ -21,6 +21,16 @@
           Reading this property may return a value outside those given by AllowedFixedFanSpeeds;
           this is because other software (or the hardware!) could change the fixed fan speed without using a15kb.
         </doc:para>
+      </doc>
+    </property>
+
+    <property name="FixedFanSpeeds" type="(dd)" access="readwrite">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="false"/>
+      <doc>
+        <doc:summary>Independent fan 1 and fan 2 setpoints, each in AllowedFixedFanSpeeds.</doc:summary>
+        <doc:para>Setpoints are normalized EC commands, not calibrated RPM percentages.
+          They take effect in fixed mode. FixedFanSpeed continues to set both fans together
+          and returns their average. Physical CPU/GPU attribution is not established.</doc:para>
       </doc>
     </property>
 
@@ -49,7 +59,7 @@
         </doc:doc>
       </arg>
       <arg name="fan_rpm" direction="out" type="(qq)">
-        <doc:doc><doc:summary>The RPM of the left and right fans, respectively.</doc:summary></doc:doc>
+        <doc:doc><doc:summary>The RPM of fan 1 and fan 2, respectively.</doc:summary></doc:doc>
       </arg>
       <doc:doc>
         <doc:description>

@@ -1,4 +1,6 @@
+use crate::hardware::Hardware;
 use anyhow::{ensure, Context};
+use fs2::FileExt;
 use std::fs;
 use std::io;
 use std::io::{Read, Seek, Write};
@@ -55,17 +57,16 @@ mod offs {
     pub const FAN_QUIET: (u64, u8) = (0x08, 6);
     /// Bit. Set iff the fans are in gaming ("aggressive") mode.
     pub const FAN_GAMING: (u64, u8) = (0x0C, 4);
-    /// Bit. Set iff the fans are in fixed-speed mode.
-    pub const FAN_FIXED: (u64, u8) = (0x06, 4);
+    /// Aero 16 custom-mode enable, separate from the fixed subtype ADJF.
+    pub const FAN_CUSTOM: (u64, u8) = (0x0D, 0);
+    /// Aero 16 step/curve mode, which must be off for fixed commands.
+    pub const FAN_STEP: (u64, u8) = (0x0D, 7);
+    /// Aero 16 firmware fan override.
+    pub const FAN_TURBO: (u64, u8) = (0x0A, 0);
 
-    /// Byte. The fixed speed of the left fan (0 to [`HW_MAX_FAN_SPEED`] range)
-    pub const FAN_FIXED_HW_SPEED_0: u64 = 0xB0;
-    /// Byte. The fixed speed of the right fan (0 to [`HW_MAX_FAN_SPEED`] range)
-    pub const FAN_FIXED_HW_SPEED_1: u64 = 0xB1;
-
-    /// Big-endian DWORD. The left fan's RPM.
+    /// Big-endian 16-bit value. Fan 1 RPM.
     pub const FAN_RPM_0: u64 = 0xFC;
-    /// Big-endian DWORD. The right fan's RPM.
+    /// Big-endian 16-bit value. Fan 2 RPM.
     pub const FAN_RPM_1: u64 = 0xFE;
 }
 
@@ -76,51 +77,138 @@ type EcResult<T> = Result<T, EcError>;
 pub struct Ec {
     /// The embedded controller's memory, represented as a file.
     inner: fs::File,
+    hardware: Hardware,
+    writable: bool,
+    // Held for the entire handle lifetime; all our processes use this lock.
+    _lock: Option<fs::File>,
+    original: Option<Snapshot>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Snapshot {
+    modes: (bool, bool, bool),
+    speeds: (u8, u8),
+    turbo: bool,
+    adjf: bool,
+    custom: bool,
+    step: bool,
 }
 
 impl Ec {
-    /// Initializes a new controller instance. This uses `modprobe` to load
-    /// `ec_sys` if it's not already loaded. This will fail if the system
-    /// doesn't report itself to be "AERO 15 KB".
-    pub fn new() -> Result<Self, anyhow::Error> {
-        // Before we do anything else, make sure we're actually running on an
-        // Aero 15 KB.
-        //
-        // This seems a bit silly -- why would you install this if you're not
-        // running a supported computer? -- but I'm actually developing this
-        // on a persistent USB install, which I could theoretically try to
-        // run on another computer in the future.
-        //
-        // If you're have a different Aero model and want to run this anyways,
-        // you can disable the safety check. Caveat emptor.
-        #[cfg(all())]
-        {
-            let product_name = fs::read_to_string("/sys/class/dmi/id/product_name")
-                .context("couldn't retrieve product name")?;
-            ensure!(
-                product_name == "AERO 15 KB\n",
-                "unsupported hardware ({product_name})"
-            );
-        }
-
-        // Load ec_sys kernel module so we can directly access the embedded
-        // controller. I've heard rumors that ec_sys should be avoided, but
-        // never any explanation...
-        let status = Command::new("modprobe")
-            .arg("ec_sys")
-            .arg("write_support=1")
-            .status()
-            .context("couldn't load ec_sys kernel module")?;
-        ensure!(status.success(), "couldn't load ec_sys kernel module");
-
-        // Open handle to embedded controller
-        let inner = fs::File::options()
+    /// Open only recognized hardware. Aero 16 writes require an explicit opt-in.
+    /// Read-only diagnostics never enable module writes or register D-Bus methods.
+    pub(crate) fn open(writable: bool, experimental_aero16: bool) -> anyhow::Result<Self> {
+        let hardware = Hardware::detect()?;
+        ensure!(!writable || hardware != Hardware::Aero16Ke5 || experimental_aero16,
+            "AERO 16 KE5 control is experimental; use --diagnose first, then --experimental-aero16-ke5");
+        let lock = fs::File::options()
             .read(true)
             .write(true)
+            .create(true)
+            .truncate(false)
+            .open("/run/a15kb.lock")
+            .context("couldn't open controller lock (run as root)")?;
+        if writable {
+            FileExt::try_lock_exclusive(&lock)
+        } else {
+            FileExt::try_lock_shared(&lock)
+        }
+        .context("another a15kb process is using the controller")?;
+        if !std::path::Path::new("/sys/module/ec_sys").exists() {
+            let status = Command::new("modprobe")
+                .arg("ec_sys")
+                .arg(if writable {
+                    "write_support=1"
+                } else {
+                    "write_support=0"
+                })
+                .status()
+                .context("couldn't load ec_sys kernel module")?;
+            ensure!(status.success(), "couldn't load ec_sys kernel module");
+        }
+        if writable {
+            let enabled = fs::read_to_string("/sys/module/ec_sys/parameters/write_support")?;
+            ensure!(enabled.trim() == "Y",
+                "ec_sys is read-only; with other EC tools stopped, reload it using modprobe -r ec_sys && modprobe ec_sys write_support=1");
+        }
+        let inner = fs::File::options()
+            .read(true)
+            .write(writable)
             .open("/sys/kernel/debug/ec/ec0/io")
             .context("couldn't access embedded controller")?;
+        let mut ec = Self {
+            inner,
+            hardware,
+            writable,
+            _lock: Some(lock),
+            original: None,
+        };
+        if writable && hardware == Hardware::Aero16Ke5 {
+            ec.original = Some(ec.snapshot()?);
+        }
+        Ok(ec)
+    }
 
-        Ok(Self { inner })
+    pub(crate) fn snapshot(&mut self) -> EcResult<Snapshot> {
+        Ok(Snapshot {
+            modes: self.fan_modes()?,
+            speeds: self.fan_fixed_hw_speeds()?,
+            adjf: unsafe { self.read_bit(self.hardware.fixed_bit())? },
+            custom: if self.hardware == Hardware::Aero16Ke5 {
+                unsafe { self.read_bit(offs::FAN_CUSTOM)? }
+            } else {
+                false
+            },
+            step: if self.hardware == Hardware::Aero16Ke5 {
+                unsafe { self.read_bit(offs::FAN_STEP)? }
+            } else {
+                false
+            },
+            turbo: if self.hardware == Hardware::Aero16Ke5 {
+                unsafe { self.read_bit(offs::FAN_TURBO)? }
+            } else {
+                false
+            },
+        })
+    }
+
+    pub(crate) fn restore(&mut self) -> anyhow::Result<()> {
+        if let Some(saved) = self.original {
+            // Attempt every restore step even if a preceding write fails.
+            let mut failed = false;
+            let (speed0, speed1) = self.hardware.speed_offsets();
+            unsafe {
+                failed |= self.write_bit(offs::FAN_CUSTOM, false).is_err();
+                failed |= self.write_bit(self.hardware.fixed_bit(), false).is_err();
+                failed |= self.write_byte(speed0, saved.speeds.0).is_err();
+                failed |= self.write_byte(speed1, saved.speeds.1).is_err();
+                failed |= self.write_bit(offs::FAN_QUIET, saved.modes.0).is_err();
+                failed |= self.write_bit(offs::FAN_GAMING, saved.modes.1).is_err();
+                failed |= self.write_bit(offs::FAN_TURBO, saved.turbo).is_err();
+                failed |= self.write_bit(offs::FAN_STEP, saved.step).is_err();
+                failed |= self
+                    .write_bit(self.hardware.fixed_bit(), saved.adjf)
+                    .is_err();
+                failed |= self.write_bit(offs::FAN_CUSTOM, saved.custom).is_err();
+            }
+            ensure!(
+                !failed,
+                "failed to restore EC settings; restart the laptop and check the fans"
+            );
+            ensure!(
+                self.snapshot()? == saved,
+                "restored EC settings failed verification"
+            );
+            self.original = None;
+        }
+        Ok(())
+    }
+
+    /// Thermal fallback must not restore a previously fixed mode on exit.
+    pub(crate) fn emergency_auto(&mut self) -> EcResult<()> {
+        self.set_fan_modes((false, true, false))?;
+        self.original = None;
+        Ok(())
     }
 
     /// Sets the file cursor to `offset` bytes from the start of the embedded
@@ -185,7 +273,7 @@ impl Ec {
         unsafe { self.read_byte(offs::TEMP_GPU) }
     }
 
-    /// Returns the RPMs of the left and right fans, respectively.
+    /// Returns the RPMs of the fan 1 and fan 2, respectively.
     pub fn fan_rpm(&mut self) -> EcResult<(u16, u16)> {
         let (mut rpm0, mut rpm1) = ([0u8, 0u8], [0u8, 0u8]);
         unsafe {
@@ -204,16 +292,20 @@ impl Ec {
     pub fn fan_modes(&mut self) -> EcResult<(bool, bool, bool)> {
         let quiet = unsafe { self.read_bit(offs::FAN_QUIET)? };
         let gaming = unsafe { self.read_bit(offs::FAN_GAMING)? };
-        let fixed = unsafe { self.read_bit(offs::FAN_FIXED)? };
+        let mut fixed = unsafe { self.read_bit(self.hardware.fixed_bit())? };
+        if self.hardware == Hardware::Aero16Ke5 {
+            fixed &= unsafe { self.read_bit(offs::FAN_CUSTOM)? };
+        }
         Ok((quiet, gaming, fixed))
     }
 
-    /// Returns the fixed hardware speed of the left and right fans,
+    /// Returns the fixed hardware speed of the fan 1 and fan 2,
     /// respectively. This works even when the fan isn't in fixed-speed
     /// mode.
     pub fn fan_fixed_hw_speeds(&mut self) -> EcResult<(u8, u8)> {
-        let fan0 = unsafe { self.read_byte(offs::FAN_FIXED_HW_SPEED_0)? };
-        let fan1 = unsafe { self.read_byte(offs::FAN_FIXED_HW_SPEED_1)? };
+        let (speed0, speed1) = self.hardware.speed_offsets();
+        let fan0 = unsafe { self.read_byte(speed0)? };
+        let fan1 = unsafe { self.read_byte(speed1)? };
         Ok((fan0, fan1))
     }
 
@@ -223,6 +315,9 @@ impl Ec {
     /// # Safety
     /// This could brick your computer.
     unsafe fn write_bytes(&mut self, offset: u64, buffer: &[u8]) -> EcResult<()> {
+        if !self.writable {
+            return ec_error!("controller was opened read-only");
+        }
         self.set_offset(offset)?;
         match self.inner.write(buffer) {
             Ok(num_read) if num_read == buffer.len() => Ok(()),
@@ -263,10 +358,28 @@ impl Ec {
     /// anyways.
     pub fn set_fan_modes(&mut self, (quiet, gaming, fixed): (bool, bool, bool)) -> EcResult<()> {
         assert!(!(quiet && gaming));
+        if self.hardware == Hardware::Aero16Ke5 && fixed {
+            // Never enter manual mode with stale or below-minimum setpoints.
+            let (a, b) = self.fan_fixed_hw_speeds()?;
+            let min = (FAN_FIXED_SPEED_MIN * f64::from(HW_MAX_FAN_SPEED)).ceil() as u8;
+            self.set_fan_fixed_hw_speeds((
+                a.clamp(min, HW_MAX_FAN_SPEED),
+                b.clamp(min, HW_MAX_FAN_SPEED),
+            ))?;
+            // Match this firmware's WMBD case 0x70: disable turbo override.
+            unsafe {
+                self.write_bit(offs::FAN_TURBO, false)?;
+                self.write_bit(offs::FAN_STEP, false)?;
+            }
+        }
         unsafe {
             self.write_bit(offs::FAN_QUIET, quiet)?;
             self.write_bit(offs::FAN_GAMING, gaming)?;
-            self.write_bit(offs::FAN_FIXED, fixed)
+            self.write_bit(self.hardware.fixed_bit(), fixed)?;
+            if self.hardware == Hardware::Aero16Ke5 {
+                self.write_bit(offs::FAN_CUSTOM, fixed)?;
+            }
+            Ok(())
         }
     }
 
@@ -277,9 +390,115 @@ impl Ec {
     pub fn set_fan_fixed_hw_speeds(&mut self, (fan0, fan1): (u8, u8)) -> EcResult<()> {
         assert!(fan0 <= HW_MAX_FAN_SPEED);
         assert!(fan1 <= HW_MAX_FAN_SPEED);
+        let (speed0, speed1) = self.hardware.speed_offsets();
         unsafe {
-            self.write_byte(offs::FAN_FIXED_HW_SPEED_0, fan0)?;
-            self.write_byte(offs::FAN_FIXED_HW_SPEED_1, fan1)
+            self.write_byte(speed0, fan0)?;
+            self.write_byte(speed1, fan1)
         }
+    }
+}
+
+impl Drop for Ec {
+    fn drop(&mut self) {
+        if let Err(err) = self.restore() {
+            eprintln!("[error] {err:#}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    fn fixture(writable: bool) -> (Ec, std::path::PathBuf, Vec<u8>) {
+        let path = std::env::temp_dir().join(format!(
+            "a15kb-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut bytes = vec![0x40; 256];
+        bytes[0x06] = 0x50; // ADJF subtype set; other bits must be preserved.
+        bytes[0x0C] = 0x90; // Gaming plus unrelated firmware bit.
+        bytes[0x0D] = 0xA0; // Automatic mode, unrelated bits set.
+        bytes[0xB0] = 57;
+        bytes[0xB1] = 57;
+        fs::write(&path, &bytes).unwrap();
+        let inner = fs::File::options()
+            .read(true)
+            .write(writable)
+            .open(&path)
+            .unwrap();
+        (
+            Ec {
+                inner,
+                hardware: Hardware::Aero16Ke5,
+                writable,
+                _lock: None,
+                original: None,
+            },
+            path,
+            bytes,
+        )
+    }
+
+    #[test]
+    fn aero16_manual_mode_preserves_unrelated_bits_and_restores_both_fans() {
+        let (mut ec, path, original) = fixture(true);
+        ec.original = Some(ec.snapshot().unwrap());
+        ec.set_fan_fixed_hw_speeds((180, 115)).unwrap();
+        ec.set_fan_modes((false, false, true)).unwrap();
+        assert_eq!(ec.fan_fixed_hw_speeds().unwrap(), (180, 115));
+        assert_eq!(ec.fan_modes().unwrap(), (false, false, true));
+        let changed = fs::read(&path).unwrap();
+        assert_eq!(changed[0xB1], 180); // Fan 1 must match RPM1, not field FAN1.
+        assert_eq!(changed[0xB0], 115);
+        assert_eq!(changed[0x06] & !(1 << 4), original[0x06] & !(1 << 4));
+        assert_ne!(changed[0x06] & (1 << 4), 0);
+        assert_eq!(changed[0x0D], (original[0x0D] & !(1 << 7)) | 1);
+        assert_eq!(changed[0x0C], original[0x0C] & !(1 << 4));
+        ec.restore().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn read_only_handle_rejects_writes_and_drop_restores_after_early_exit() {
+        let (mut ec, path, original) = fixture(false);
+        assert!(ec.set_fan_fixed_hw_speeds((180, 115)).is_err());
+        assert_eq!(fs::read(&path).unwrap(), original);
+        drop(ec);
+        fs::remove_file(path).unwrap();
+        let (mut ec, path, original) = fixture(true);
+        ec.original = Some(ec.snapshot().unwrap());
+        ec.set_fan_fixed_hw_speeds((115, 180)).unwrap();
+        ec.set_fan_modes((false, false, true)).unwrap();
+        drop(ec);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn stale_low_setpoints_are_raised_before_entering_manual_mode() {
+        let (mut ec, path, _) = fixture(true);
+        ec.set_fan_modes((false, false, true)).unwrap();
+        assert_eq!(ec.fan_fixed_hw_speeds().unwrap(), (69, 69));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn thermal_fallback_does_not_restore_a_previous_manual_mode() {
+        let (mut ec, path, _) = fixture(true);
+        ec.set_fan_fixed_hw_speeds((180, 115)).unwrap();
+        ec.set_fan_modes((false, false, true)).unwrap();
+        ec.original = Some(ec.snapshot().unwrap());
+        ec.emergency_auto().unwrap();
+        assert_eq!(ec.fan_modes().unwrap(), (false, true, false));
+        assert!(ec.original.is_none());
+        let automatic = fs::read(&path).unwrap();
+        drop(ec);
+        assert_eq!(fs::read(&path).unwrap(), automatic);
+        fs::remove_file(path).unwrap();
     }
 }

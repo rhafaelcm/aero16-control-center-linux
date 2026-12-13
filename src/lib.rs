@@ -32,7 +32,9 @@ use std::fmt::{Display, Formatter};
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
+mod diagnostics;
 mod ec;
+mod hardware;
 mod server;
 
 #[allow(clippy::type_complexity)]
@@ -42,6 +44,7 @@ mod client_generated {
 }
 use client_generated::ComOffbyondA15kbController1;
 
+pub use diagnostics::{diagnose, test_fans};
 pub use server::run_server;
 pub use server::ServerCfg;
 
@@ -101,7 +104,7 @@ pub struct ThermalInfo {
     /// powered off.
     pub temp_gpu: Celcius,
 
-    /// The RPM of the left and right fans, respectively.
+    /// The RPM of fan 1 and fan 2, respectively.
     pub fan_rpm: (u16, u16),
 }
 
@@ -188,6 +191,22 @@ impl Client {
     /// [`allowed_fixed_fan_speeds`]: self::FanMode#method.allowed_fixed_fan_speeds
     pub fn set_fixed_fan_speed(&self, fixed_fan_speed: Percent) -> ClientResult<()> {
         self.with_proxy(|proxy| proxy.set_fixed_fan_speed(fixed_fan_speed.as_f64()))
+    }
+
+    /// Returns the separate fan 1 and fan 2 normalized EC setpoints.
+    pub fn fixed_fan_speeds(&self) -> ClientResult<(Percent, Percent)> {
+        self.with_proxy(|proxy| {
+            let (a, b) = proxy.fixed_fan_speeds()?;
+            Ok((
+                Percent::try_from(a).map_err(|_| dbus::Error::new_failed("invalid fan 1 speed"))?,
+                Percent::try_from(b).map_err(|_| dbus::Error::new_failed("invalid fan 2 speed"))?,
+            ))
+        })
+    }
+
+    /// Changes fan 1 and fan 2 separately; both values are validated before writing.
+    pub fn set_fixed_fan_speeds(&self, speeds: (Percent, Percent)) -> ClientResult<()> {
+        self.with_proxy(|proxy| proxy.set_fixed_fan_speeds((speeds.0.as_f64(), speeds.1.as_f64())))
     }
 }
 

@@ -7,10 +7,13 @@ edition = "2021"
 anyhow = "1.0"
 dbus = "0.9"
 dbus-crossroads = "0.5"
+fs2 = "0.4"
+signal-hook = "0.3"
+qmetaobject = { version = "0.2", optional = true }
+cstr = { version = "0.2", optional = true }
 
-[dev-dependencies]
-qmetaobject = "0.2"
-cstr = "0.2"
+[features]
+qml = ["dep:qmetaobject", "dep:cstr"]
 
 [build-dependencies]
 dbus-codegen = "0.10"
@@ -21,3 +24,4 @@ name = "a15kb-repl"
 [[example]]
 name = "a15kb-qml-plugin"
 crate-type = ["cdylib"]
+required-features = ["qml"]

@@ -1,5 +1,11 @@
 # A15KB
 
+This branch adds **experimental AERO 16 KE5 / P86VE / BIOS FB12** support,
+read-only diagnostics, a bounded hardware test, separate fan controls and a CLI.
+See [the Aero 16 guide](docs/AERO-16-KE5.md) before installation. Boot startup is
+now opt-in (`--enable`); the default installer starts the service for this session.
+The original Qt applet is not validated on Plasma 6.
+
 A15KB consists allows convienent control of Gigabyte AERO 15 KB laptops' fans on Linux. 
 It consists of a D-Bus/`systemd` service, a fan control REPL, and (where supported) a KDE Plasma applet
 which lives in your system tray. 
@@ -22,14 +28,16 @@ It also uses D-Bus and `systemd`.
 # Installation
 
 You can install the server by running `./install_server.sh`. 
-The install script will enable and start the server once it's done.
+The install script starts the server. Add `--enable` to also start it at boot.
+Aero 16 users must follow the model-specific guide above.
 
 You can then install the Plasma applet by running `./install_applet.sh`.
 
 The REPL doesn't need to be installed. If you want to use it, execute `cargo run --example a15kb-repl`.
 It's mostly meant as a debugging tool.
 
-There isn't a built-in CLI because all functionality is exposed over D-Bus. 
+This branch installs `a15kbctl` for status, firmware profiles and independent fan commands.
+All functionality is also exposed over D-Bus.
 This means that you can use generic D-Bus tools to communicate with a15kb. 
 For example, here's how you can set the fans to `normal` using `busctl`:
 
@@ -45,7 +53,7 @@ once the connection is re-established.
 # Usage (Server)
 
 The server functionality is documented in `a15kb.Controller1.xml` -- in fact, this is the introspection definition
-that the D-Bus bindings are generated from! It runs under a system service named `com.offbyond.a15kb`. 
+that the D-Bus bindings are generated from! It runs under the systemd service `a15kb.service`, with D-Bus name `com.offbyond.a15kb`.
 
 There is also a convienent Rust client interface exposed in `lib.rs` which is used by both the REPL and the Plasma applet.
 
@@ -54,9 +62,10 @@ There is also a convienent Rust client interface exposed in `lib.rs` which is us
 Probably. The embedded controller analysis I referenced was actually for a different model of Aero 15,
 so if it worked on my model, there's a pretty good chance it will work on yours too. 
 
-**However,** in the interest of safety, the server will refuse to start on any laptop other than the AERO 15 KB. 
-If you want to try it out anyways, you can disable the safety check in `ec::Ec::new()`. 
-I take no responsibility if it sets your laptop on fire or deletes your family photos or turns into a Decepticon.
+This branch keeps AERO 15 KB support and adds an explicit opt-in for the exactly
+matched AERO 16 KE5 / P86VE / BIOS FB12 profile. Other models remain blocked.
+Use the [Aero 16 guide](docs/AERO-16-KE5.md) for read-only diagnosis and testing;
+do not remove the hardware checks.
 
 # Why can't I set the custom fan mode below 30%?
 

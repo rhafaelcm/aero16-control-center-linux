@@ -2,7 +2,7 @@ set -e
 PLUGIN_DIR=/usr/lib/qt/qml/com/offbyond/a15kb
 MODULE_DIR=~/.local/share/plasma/plasmoids
 echo "=== Building QML plugin ==="
-cargo build --release --example a15kb-qml-plugin
+cargo build --release --features qml --example a15kb-qml-plugin
 
 echo "=== Installing QML plugin ==="
 echo "=== TODO: Is there another way to load a QML module from KDE? ==="

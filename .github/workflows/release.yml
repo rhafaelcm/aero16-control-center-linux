@@ -1,0 +1,61 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  quality:
+    uses: ./.github/workflows/quality.yml
+  packages:
+    needs: quality
+    uses: ./.github/workflows/packages.yml
+  publish:
+    needs: packages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: packages-*
+          path: dist
+          merge-multiple: true
+      - name: Publish complete release
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const fs = require('fs');
+            const crypto = require('crypto');
+            const tag = context.ref.replace('refs/tags/', '');
+            const version = tag.replace(/^v/, '');
+            if (!/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error('Only stable vMAJOR.MINOR.PATCH tags are published');
+            const manifest = fs.readFileSync('Cargo.toml', 'utf8').match(/^version = "([^"]+)"/m)[1];
+            if (version !== manifest) throw new Error('Tag does not match Cargo version');
+            const files = [`aero16-control-center-linux_${version}_amd64.deb`, `aero16-control-center-linux-${version}-1.x86_64.rpm`];
+            for (const name of files) if (!fs.existsSync(`dist/${name}`)) throw new Error(`Missing ${name}`);
+            const sums = files.map(name => `${crypto.createHash('sha256').update(fs.readFileSync(`dist/${name}`)).digest('hex')}  ${name}`).join('\n') + '\n';
+            fs.writeFileSync('dist/SHA256SUMS', sums);
+            const changelog = fs.readFileSync('CHANGELOG.md', 'utf8');
+            const start = changelog.indexOf(`## [${version}]`);
+            if (start < 0) throw new Error('Missing changelog entry');
+            const tail = changelog.slice(start);
+            const next = tail.indexOf('\n## ', 1);
+            const body = next < 0 ? tail : tail.slice(0, next);
+            const params = {...context.repo, tag_name: tag};
+            let release;
+            try { release = (await github.rest.repos.getReleaseByTag(params)).data; }
+            catch (error) { if (error.status !== 404) throw error; }
+            if (release && !release.draft) throw new Error('Published releases are immutable; create a new version');
+            if (!release) release = (await github.rest.repos.createRelease({...params, name: `Aero 16 Control Center ${version}`, body, draft: true, prerelease: false})).data;
+            const existing = (await github.rest.repos.listReleaseAssets({...context.repo, release_id: release.id})).data;
+            for (const name of [...files, 'SHA256SUMS']) {
+              const old = existing.find(asset => asset.name === name);
+              if (old) await github.rest.repos.deleteReleaseAsset({...context.repo, asset_id: old.id});
+              await github.rest.repos.uploadReleaseAsset({...context.repo, release_id: release.id, name, data: fs.readFileSync(`dist/${name}`)});
+            }
+            await github.rest.repos.updateRelease({...context.repo, release_id: release.id, name: `Aero 16 Control Center ${version}`, body, draft: false, make_latest: 'true'});

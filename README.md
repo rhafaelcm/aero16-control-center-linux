@@ -1,83 +1,146 @@
-# A15KB
+<p align="center"><img src="assets/aero-control.svg" width="96" alt="Aero 16 Control Center"></p>
 
-This branch adds **experimental AERO 16 KE5 / P86VE / BIOS FB12** support,
-read-only diagnostics, a bounded hardware test, separate fan controls and a CLI.
-See [the Aero 16 guide](docs/AERO-16-KE5.md) before installation. Boot startup is
-now opt-in (`--enable`); the default installer starts the service for this session.
-A native Rust desktop interface with Quiet/Normal/Gaming/Manual profiles and
-one linked control for both fans is available via `./scripts/install-gui.sh`.
-The original Qt applet is not validated on Plasma 6.
+# Aero 16 Control Center Linux
 
-A15KB consists allows convienent control of Gigabyte AERO 15 KB laptops' fans on Linux. 
-It consists of a D-Bus/`systemd` service, a fan control REPL, and (where supported) a KDE Plasma applet
-which lives in your system tray. 
+[![CI](https://github.com/rhafaelcm/aero16-control-center-linux/actions/workflows/ci.yml/badge.svg)](https://github.com/rhafaelcm/aero16-control-center-linux/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/rhafaelcm/aero16-control-center-linux)](https://github.com/rhafaelcm/aero16-control-center-linux/releases)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green.svg)](LICENSE)
 
-![The Plasma applet displays CPU and GPU temps when not expanded.](./assets/docked.png)
-![Expanding the Plasma applet lets you see and control the current fan mode.](./assets/expanded.png)
+Aplicação nativa em **Rust** para monitorar e controlar a ventilação do Gigabyte Aero 16 no Linux. Inclui interface gráfica, serviço systemd, linha de comando e pacotes instaláveis DEB e RPM.
 
-This is built upon the reverse engineering work of [@tangalbert919](https://github.com/tangalbert919/p37-ec-aero-15/).
+**Este projeto é baseado em [mjguynn/a15kb](https://github.com/mjguynn/a15kb).** A licença MIT e os créditos do projeto original foram preservados. A adaptação para Aero 16, a interface Rust, o empacotamento e as atualizações integradas são mantidos por [rhafaelcm](https://github.com/rhafaelcm).
 
-**THIS SOFTWARE IS PROVIDED WITH ABSOLUTELY NO WARRANTY. USING THIS COULD PERMANENTLY DAMAGE YOUR HARDWARE.**
+## Recursos
 
-# Dependencies
+- Perfis **Quiet**, **Normal**, **Gaming** e **Manual**.
+- Um único ajuste manual de intensidade para as duas ventoinhas.
+- Leitura separada dos RPMs, com temperaturas de CPU e GPU.
+- Interface responsiva, sem executar a janela como administrador.
+- Serviço habilitado automaticamente na instalação, com proteção térmica no modo manual.
+- Verificação diária de Releases e instalação de atualizações somente após confirmação e autenticação.
+- Instalação, atualização e remoção gerenciadas pelo sistema de pacotes.
 
-You'll need a new-ish version of Rust installed to compile the project.
-The installation scripts will fetch all needed Rust dependencies via invoking `Cargo`. 
+## Compatibilidade
 
-The server uses `modprobe` to load `ec_sys` at runtime, so make sure both `modprobe` and `ec_sys` are present.
-It also uses D-Bus and `systemd`.
+| Componente | Versão validada / alvo |
+| --- | --- |
+| Notebook | **GIGABYTE AERO 16 KE5** |
+| Identificação | **P86VE** |
+| BIOS | **FB12** |
+| Arquitetura | **x86_64 / amd64** |
+| DEB | Ubuntu/Kubuntu **24.04+**, Debian **13+** |
+| RPM | Fedora **44+** |
+| Interface | Wayland e X11 |
+| Sistema | systemd, D-Bus e módulo de kernel `ec_sys` |
 
-# Installation
+O hardware foi testado em um Aero 16 KE5 com Kubuntu. As verificações de pacotes em outras distribuições não equivalem à validação física em todos os notebooks. Outros modelos ou versões de BIOS são recusados antes do acesso ao EC. O suporte ao Aero 15 não faz parte deste projeto.
 
-You can install the server by running `./install_server.sh`. 
-The install script starts the server. Add `--enable` to also start it at boot.
-Aero 16 users must follow the model-specific guide above.
+O acesso ao EC depende de `ec_sys`, debugfs e das permissões de segurança do kernel. A aplicação não altera o BIOS, não desativa Secure Boot e não instala um driver externo. O controle de hardware é experimental; o software é distribuído sem garantia, conforme a [licença](LICENSE).
 
-You can then install the Plasma applet by running `./install_applet.sh`.
+## Instalação
 
-The REPL doesn't need to be installed. If you want to use it, execute `cargo run --example a15kb-repl`.
-It's mostly meant as a debugging tool.
+Baixe o pacote da sua distribuição em **[Releases](https://github.com/rhafaelcm/aero16-control-center-linux/releases)**. Não é necessário instalar Rust para usar os pacotes.
 
-This branch installs `a15kbctl` for status, firmware profiles and independent fan commands.
-All functionality is also exposed over D-Bus.
-This means that you can use generic D-Bus tools to communicate with a15kb. 
-For example, here's how you can set the fans to `normal` using `busctl`:
+### Ubuntu, Kubuntu e Debian
 
-`busctl set-property com.offbyond.a15kb /com/offbyond/a15kb/Controller1 com.offbyond.a15kb.Controller1 FanMode y 1`
+```bash
+sudo apt install ./aero16-control-center-linux_1.0.0_amd64.deb
+```
 
-# Usage (Applet)
+### Fedora
 
-First, install the server and the applet. You can then add the applet to your system tray in the normal manner.
-The applet updates every second to reflect the current fan configuration and thermal state.
-The applet will remove itself from the system tray if it can't connect to the server, and will add itself back
-once the connection is re-established.
+```bash
+sudo dnf install ./aero16-control-center-linux-1.0.0-1.x86_64.rpm
+```
 
-# Usage (Server)
+O pacote instala a aplicação no menu como **Aero 16 Control Center**, seu ícone e o serviço **`aero16-control-center-linux.service`**. Na primeira instalação o serviço é habilitado no boot e iniciado. A interface não abre automaticamente durante a instalação.
 
-The server functionality is documented in `a15kb.Controller1.xml` -- in fact, this is the introspection definition
-that the D-Bus bindings are generated from! It runs under the systemd service `a15kb.service`, with D-Bus name `com.offbyond.a15kb`.
+A política de controle autoriza `root` e administradores: grupo `sudo` no DEB e grupo `wheel` no Fedora. Não é necessário executar a interface inteira com `sudo`.
 
-There is also a convienent Rust client interface exposed in `lib.rs` which is used by both the REPL and the Plasma applet.
+Se você usa a instalação manual antiga deste desenvolvimento, siga a [migração](docs/MIGRATION.md) para evitar dois serviços ou atalhos concorrentes.
 
-# Does this work on other Aero models?
+## Uso
 
-Probably. The embedded controller analysis I referenced was actually for a different model of Aero 15,
-so if it worked on my model, there's a pretty good chance it will work on yours too. 
+Abra **Aero 16 Control Center** pelo menu de aplicativos ou execute:
 
-This branch keeps AERO 15 KB support and adds an explicit opt-in for the exactly
-matched AERO 16 KE5 / P86VE / BIOS FB12 profile. Other models remain blocked.
-Use the [Aero 16 guide](docs/AERO-16-KE5.md) for read-only diagnosis and testing;
-do not remove the hardware checks.
+```bash
+aero16-control-center-linux
+```
 
-# Why can't I set the custom fan mode below 30%?
+Escolha o perfil e clique em **Aplicar perfil**. No Manual, a intensidade vai de 0 a 100 e é aplicada às duas ventoinhas juntas. O valor 0 representa a menor intensidade permitida, não um comando de desligamento. Os RPMs podem diferir mesmo com comandos iguais.
 
-This is a software restriction I added because I heard it can be unsafe. 
-You can change it by editing `ec::FAN_FIXED_SPEED_MIN` in `src/ec.rs` and reinstalling the server.
-(You can also change the max fan speed, although I don't know why you'd want to.)
+Quiet, Normal e Gaming selecionam flags do firmware: a aplicação não cria curvas próprias para esses perfis. Quiet pode reduzir ou interromper as ventoinhas conforme o firmware. Sua curva completa e seu impacto no desempenho ainda não foram caracterizados.
 
-# Why doesn't the server send signals when the fan state changes?
+Fechar a janela mantém o perfil aplicado. Parar o serviço restaura o estado capturado quando ele iniciou. Durante o modo Manual, o daemon verifica as temperaturas e tenta devolver o controle ao perfil Gaming se CPU/GPU atingir 90 °C ou houver uma falha de leitura relevante. Essa verificação não substitui a proteção do firmware.
 
-Software can sneakily update the fan mode by directly talking to the embedded controller.
-There's no way for the server to detect this other than by continually monitoring the fan mode.
-As a result, if you want to make sure the fan mode is up-to-date, you can't wait for a signal;
-you must continuously poll this property.
+### Terminal e serviço
+
+```bash
+aero16ctl status
+aero16ctl status --json
+aero16ctl quiet
+aero16ctl normal
+aero16ctl gaming
+aero16ctl manual 50
+
+systemctl status aero16-control-center-linux.service
+sudo systemctl restart aero16-control-center-linux.service
+journalctl -u aero16-control-center-linux.service -b
+```
+
+As configurações são estados do EC em execução; não há garantia de persistência após desligamento ou reinicialização. O serviço não reaplica automaticamente o último modo manual no boot.
+
+## Atualizações
+
+A área **Sobre e atualizações** exibe a versão instalada, consulta a última Release estável e permite abrir suas notas. A consulta automática ocorre no máximo uma vez a cada 24 horas; o botão **Verificar atualizações** permite consultar antes disso.
+
+Para instalar uma versão nova, confirme a ação e autentique na janela do Linux. O auxiliar administrativo busca o pacote exclusivamente nos Releases deste projeto, verifica SHA-256, identidade, arquitetura e versão, e chama `apt` ou `dnf`. Nenhum token GitHub é necessário no aplicativo. Uma falha de consulta não interrompe o controle das ventoinhas.
+
+Origem oficial: **https://github.com/rhafaelcm/aero16-control-center-linux/releases**.
+
+## Remoção
+
+```bash
+# Ubuntu/Kubuntu/Debian
+sudo apt remove aero16-control-center-linux
+# Para remover também o cache administrativo:
+sudo apt purge aero16-control-center-linux
+
+# Fedora
+sudo dnf remove aero16-control-center-linux
+```
+
+A remoção para e desabilita o serviço, remove a unidade, os executáveis, a política D-Bus e o atalho pertencentes ao pacote. Arquivos pessoais e outros aplicativos não são removidos. Em atualizações, as escolhas administrativas de habilitação do serviço são preservadas.
+
+## Compilação e desenvolvimento
+
+Requer Rust **1.96**, compilador C/C++, CMake, `pkg-config` e cabeçalhos de D-Bus. No Ubuntu:
+
+```bash
+sudo apt install build-essential cmake pkg-config libdbus-1-dev libxkbcommon-dev dpkg-dev python3
+cargo build --release --locked --features gui --bins --jobs 2
+cargo test --locked --features gui --lib --bins
+cargo clippy --locked --features gui --lib --bins -- -D warnings
+```
+
+Para gerar pacotes, instale também `rpm`/`rpmbuild` quando necessário:
+
+```bash
+./scripts/build-packages.sh deb
+./scripts/build-packages.sh rpm
+```
+
+Os artefatos ficam em `dist/`. Para redistribuição, use os pacotes do Actions, compilados sobre as bases documentadas; um DEB compilado localmente pode exigir bibliotecas mais novas que as do Ubuntu 24.04.
+
+- [Detalhes do hardware e dos testes](docs/AERO-16-KE5.md)
+- [Migração da instalação manual](docs/MIGRATION.md)
+- [Processo de publicação](docs/RELEASING.md)
+- [Histórico de versões](CHANGELOG.md)
+
+## Créditos e licença
+
+- **[mjguynn/a15kb](https://github.com/mjguynn/a15kb)**: implementação original e arquitetura de serviço/cliente.
+- **[tangalbert919/p37-ec-aero-15](https://github.com/tangalbert919/p37-ec-aero-15)**: análise de registradores referenciada pelo projeto original.
+- **Rhafael da Costa Martins / rhafaelcm**: adaptação para Aero 16, interface e distribuição deste projeto.
+
+Licença **MIT**. Veja [LICENSE](LICENSE) para os avisos de copyright e as condições completas.

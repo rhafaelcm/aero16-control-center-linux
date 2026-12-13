@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded CPU load test through the installed a15kb service; no root needed."""
+"""Bounded CPU load test through the installed aero16-control-centerd service; no root needed."""
 import argparse
 import json
 import math
@@ -10,8 +10,8 @@ import signal
 import subprocess
 import time
 
-BUS = 'com.offbyond.a15kb'
-OBJECT = '/com/offbyond/a15kb/Controller1'
+BUS = 'io.github.rhafaelcm.Aero16ControlCenterLinux'
+OBJECT = '/io/github/rhafaelcm/Aero16ControlCenterLinux/Controller1'
 INTERFACE = BUS + '.Controller1'
 
 

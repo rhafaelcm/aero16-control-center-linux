@@ -1,0 +1,23 @@
+[Unit]
+Description=Aero 16 Control Center cooling service
+Documentation=https://github.com/rhafaelcm/aero16-control-center-linux
+After=dbus.service
+
+[Service]
+Type=dbus
+BusName=io.github.rhafaelcm.Aero16ControlCenterLinux
+ExecCondition=/usr/libexec/aero16-control-center-linux/daemon --check-hardware
+ExecStartPre=/usr/libexec/aero16-control-center-linux/prepare-ec
+ExecStart=/usr/libexec/aero16-control-center-linux/daemon --experimental-aero16-ke5
+User=root
+RuntimeDirectory=aero16-control-center-linux
+RuntimeDirectoryMode=0700
+UMask=0077
+TimeoutStopSec=15
+Restart=no
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

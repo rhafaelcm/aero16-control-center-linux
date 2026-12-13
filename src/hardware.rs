@@ -3,7 +3,6 @@ use std::fs;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Hardware {
-    Aero15Kb,
     Aero16Ke5,
 }
 
@@ -26,7 +25,6 @@ impl Hardware {
     fn identify(vendor: &str, product: &str, version: &str, bios: &str) -> Result<Self> {
         ensure!(vendor == "GIGABYTE", "unsupported vendor: {vendor}");
         match (product, version, bios) {
-            ("AERO 15 KB", _, _) => Ok(Self::Aero15Kb),
             ("AERO 16 KE5", "P86VE", "FB12") => Ok(Self::Aero16Ke5),
             _ => bail!("unsupported hardware: {product}, {version}, BIOS {bios}"),
         }
@@ -40,7 +38,6 @@ impl Hardware {
     /// Commands ordered to match the RPM1/RPM2 telemetry channels.
     pub(crate) fn speed_offsets(self) -> (u64, u64) {
         match self {
-            Self::Aero15Kb => (0xB0, 0xB1),
             // Confirmed by asymmetric physical tests on KE5 / FB12:
             // B1 changes RPM1; B0 changes RPM2.
             Self::Aero16Ke5 => (0xB1, 0xB0),
@@ -67,8 +64,6 @@ mod tests {
             assert!(Hardware::identify(identity.0, identity.1, identity.2, identity.3).is_err());
         }
         assert_eq!(Hardware::Aero16Ke5.fixed_bit(), (0x06, 4));
-        assert_eq!(Hardware::Aero15Kb.fixed_bit(), (0x06, 4));
         assert_eq!(Hardware::Aero16Ke5.speed_offsets(), (0xB1, 0xB0));
-        assert_eq!(Hardware::Aero15Kb.speed_offsets(), (0xB0, 0xB1));
     }
 }

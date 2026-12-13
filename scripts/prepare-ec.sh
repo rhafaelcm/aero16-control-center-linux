@@ -1,16 +1,15 @@
 #!/bin/sh
-# Root only. Coordinate module setup with a15kb's process lock.
+# Validate the model before enabling any EC write access.
 set -eu
 [ "$(id -u)" = 0 ]
-[ "$(cat /sys/class/dmi/id/sys_vendor)" = GIGABYTE ]
-case "$(cat /sys/class/dmi/id/product_name)" in
-    'AERO 15 KB') ;;
-    'AERO 16 KE5')
-        [ "$(cat /sys/class/dmi/id/product_version)" = P86VE ]
-        [ "$(cat /sys/class/dmi/id/bios_version)" = FB12 ] ;;
-    *) echo 'Unsupported hardware' >&2; exit 1 ;;
-esac
-exec 9>/run/a15kb.lock
+/usr/libexec/aero16-control-center-linux/daemon --check-hardware
+if systemctl is-active --quiet a15kb.service; then
+    echo 'The legacy a15kb service must be stopped before migration.' >&2
+    exit 1
+fi
+mkdir -p /run/aero16-control-center-linux
+chmod 0700 /run/aero16-control-center-linux
+exec 9>/run/aero16-control-center-linux/controller.lock
 flock -n 9
 if [ -e /sys/module/ec_sys/parameters/write_support ]; then
     [ "$(cat /sys/module/ec_sys/parameters/write_support)" = Y ] && exit 0

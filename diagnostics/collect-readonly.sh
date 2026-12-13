@@ -5,7 +5,7 @@ set -eu
 [ "$(cat /sys/class/dmi/id/sys_vendor)" = GIGABYTE ]
 [ "$(cat /sys/class/dmi/id/product_name)" = 'AERO 16 KE5' ]
 [ "$(cat /sys/class/dmi/id/product_version)" = P86VE ]
-exec 9>/run/a15kb.lock
+exec 9>/run/aero16-control-center-linux/controller.lock
 flock -sn 9
 # Do not enable EC writes.
 modprobe ec_sys write_support=0
@@ -16,7 +16,7 @@ for f in sys_vendor product_name product_version bios_version; do
     printf '%s: ' "$f"
     cat "/sys/class/dmi/id/$f"
 done
-printf '\nOriginal a15kb offsets (unverified interpretation)\n'
+printf '\nOriginal aero16-control-centerd offsets (unverified interpretation)\n'
 python3 - <<'PY'
 import os, time
 fd = os.open('/sys/kernel/debug/ec/ec0/io', os.O_RDONLY)

@@ -1,0 +1,33 @@
+.TH AERO16-CONTROL-CENTER-LINUX 1 "@DATE@" "@VERSION@" "Aero 16 Control Center"
+.SH NAME
+aero16-control-center-linux \- native Aero 16 cooling desktop application
+.SH SYNOPSIS
+.B aero16-control-center-linux
+.RI [ --version " | " --help " | " --screenshot " " path.png ]
+.SH DESCRIPTION
+Displays temperatures and separate RPMs, and offers Quiet, Normal, Gaming
+and linked Manual controls. Editing the slider does not apply changes:
+select Apply profile or press Ctrl+Enter.
+Closing the window keeps the applied profile.
+.PP
+The About and updates panel checks stable releases and offers package
+installation after explicit confirmation and system authentication.
+.SH OPTIONS
+.TP
+.B --version
+Print the version and exit without accessing hardware.
+.TP
+.B --help
+Print command usage.
+.TP
+.B --screenshot path.png
+Capture this application's rendered window and close it. Does not apply
+a profile or capture unrelated desktop content.
+.SH COMPATIBILITY
+GIGABYTE AERO 16 KE5 / P86VE / BIOS FB12, Linux x86_64 with systemd,
+D-Bus and the ec_sys kernel module.
+.SH SEE ALSO
+.BR aero16ctl (1),
+.BR systemctl (1)
+.SH AUTHORS
+Rhafael da Costa Martins. Based on mjguynn/a15kb, under the MIT license.

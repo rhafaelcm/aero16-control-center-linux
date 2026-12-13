@@ -12,7 +12,7 @@ mod server_generated {
     include! { concat!(env!("OUT_DIR"), "/server_generated.rs") }
 }
 
-/// The configuration for the a15kb server.
+/// The configuration for the aero16-control-centerd server.
 #[derive(Debug, Default)]
 pub struct ServerCfg {
     /// Whether to replace the existing service, if one exists.
@@ -21,7 +21,7 @@ pub struct ServerCfg {
     pub experimental_aero16: bool,
 }
 
-/// Runs the a15kb server with the configuration given by `cfg`.
+/// Runs the aero16-control-centerd server with the configuration given by `cfg`.
 pub fn run_server(cfg: &ServerCfg) -> Result<(), anyhow::Error> {
     // Set up our controller
     let stop = diagnostics::stop_flag()?;
@@ -36,8 +36,15 @@ pub fn run_server(cfg: &ServerCfg) -> Result<(), anyhow::Error> {
 
     // Set up our D-Bus object
     let mut cr = Crossroads::new();
-    let token = server_generated::register_com_offbyond_a15kb_controller1(&mut cr);
-    cr.insert("/com/offbyond/a15kb/Controller1", &[token], controller);
+    let token =
+        server_generated::register_io_github_rhafaelcm_aero16_control_center_linux_controller1(
+            &mut cr,
+        );
+    cr.insert(
+        "/io/github/rhafaelcm/Aero16ControlCenterLinux/Controller1",
+        &[token],
+        controller,
+    );
 
     // Let's go!
     eprintln!("[info] server started");
@@ -91,7 +98,7 @@ impl Controller {
         })
     }
 }
-impl server_generated::ComOffbyondA15kbController1 for Controller {
+impl server_generated::IoGithubRhafaelcmAero16ControlCenterLinuxController1 for Controller {
     fn get_thermal_info(&mut self) -> Result<(u8, u8, (u16, u16)), dbus::MethodErr> {
         let mut ec = self.ec.lock().unwrap();
         Ok((ec.temp_cpu()?, ec.temp_gpu()?, ec.fan_rpm()?))

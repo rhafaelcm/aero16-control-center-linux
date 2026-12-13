@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+unit=aero16-control-center-linux.service
+marker=/run/aero16-control-center-linux-upgrade-restart
+if [ "$1" = configure ]; then
+    dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ReloadConfig >/dev/null 2>&1 || true
+    if [ -z "${2:-}" ]; then deb-systemd-helper enable "$unit" >/dev/null; fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        if [ -z "${2:-}" ] || [ -f "$marker" ]; then deb-systemd-invoke start "$unit"; fi
+    fi
+    rm -f "$marker"
+fi

@@ -4,6 +4,7 @@ use fs2::FileExt;
 use std::fs;
 use std::io;
 use std::io::{Read, Seek, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::process::Command;
 
 macro_rules! ec_error {
@@ -101,19 +102,23 @@ impl Ec {
         let hardware = Hardware::detect()?;
         ensure!(!writable || hardware != Hardware::Aero16Ke5 || experimental_aero16,
             "AERO 16 KE5 control is experimental; use --diagnose first, then --experimental-aero16-ke5");
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create("/run/aero16-control-center-linux")?;
         let lock = fs::File::options()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open("/run/a15kb.lock")
+            .open("/run/aero16-control-center-linux/controller.lock")
             .context("couldn't open controller lock (run as root)")?;
         if writable {
             FileExt::try_lock_exclusive(&lock)
         } else {
             FileExt::try_lock_shared(&lock)
         }
-        .context("another a15kb process is using the controller")?;
+        .context("another aero16-control-centerd process is using the controller")?;
         if !std::path::Path::new("/sys/module/ec_sys").exists() {
             let status = Command::new("modprobe")
                 .arg("ec_sys")
@@ -414,7 +419,7 @@ mod tests {
 
     fn fixture(writable: bool) -> (Ec, std::path::PathBuf, Vec<u8>) {
         let path = std::env::temp_dir().join(format!(
-            "a15kb-test-{}-{}",
+            "aero16-control-centerd-test-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));

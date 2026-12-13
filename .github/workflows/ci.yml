@@ -1,0 +1,12 @@
+name: CI
+on:
+  push:
+    branches: [main, aero16-ke5]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    uses: ./.github/workflows/quality.yml
+  packages:
+    uses: ./.github/workflows/packages.yml

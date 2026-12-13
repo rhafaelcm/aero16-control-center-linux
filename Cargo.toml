@@ -1,7 +1,15 @@
 [package]
-name = "a15kb"
-version = "0.3.0"
+name = "aero16-control-center-linux"
+version = "1.0.0"
 edition = "2021"
+rust-version = "1.96"
+autobins = false
+authors = ["Rhafael da Costa Martins"]
+description = "Native Linux control center for Gigabyte Aero 16 cooling"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/rhafaelcm/aero16-control-center-linux"
+homepage = "https://github.com/rhafaelcm/aero16-control-center-linux"
 
 [dependencies]
 anyhow = "1.0"
@@ -9,27 +17,35 @@ dbus = "0.9"
 dbus-crossroads = "0.5"
 fs2 = "0.4"
 signal-hook = "0.3"
-qmetaobject = { version = "0.2", optional = true }
-cstr = { version = "0.2", optional = true }
-eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit"], optional = true }
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "accesskit", "links"], optional = true }
 png = { version = "0.18", optional = true }
+ureq = { version = "3.3", default-features = false, features = ["rustls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+semver = "1"
+sha2 = "0.10"
+tempfile = "3"
+libc = "0.2"
 
 [features]
-qml = ["dep:qmetaobject", "dep:cstr"]
 gui = ["dep:eframe", "dep:png"]
 
 [[bin]]
-name = "a15kb-gui"
-path = "src/bin/a15kb-gui.rs"
+name = "aero16-control-center-linux"
+path = "src/bin/gui.rs"
 required-features = ["gui"]
+
+[[bin]]
+name = "aero16-control-centerd"
+path = "src/bin/daemon.rs"
+
+[[bin]]
+name = "aero16ctl"
+path = "src/bin/ctl.rs"
+
+[[bin]]
+name = "aero16-update-helper"
+path = "src/bin/update-helper.rs"
 
 [build-dependencies]
 dbus-codegen = "0.10"
-
-[[example]]
-name = "a15kb-repl"
-
-[[example]]
-name = "a15kb-qml-plugin"
-crate-type = ["cdylib"]
-required-features = ["qml"]

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Aero 16 Control Center
+GenericName=Cooling control
+GenericName[pt_BR]=Controle de ventilação
+Comment=Monitor and control Gigabyte Aero 16 cooling
+Comment[pt_BR]=Monitorar e controlar a ventilação do Gigabyte Aero 16
+Exec=aero16-control-center-linux
+Icon=io.github.rhafaelcm.Aero16ControlCenterLinux
+Terminal=false
+Categories=System;Monitor;
+Keywords=Aero;Gigabyte;Fans;Cooling;
+StartupNotify=true
+StartupWMClass=io.github.rhafaelcm.Aero16ControlCenterLinux

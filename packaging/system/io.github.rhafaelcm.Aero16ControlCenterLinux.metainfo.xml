@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.rhafaelcm.Aero16ControlCenterLinux</id>
+  <metadata_license>CC0-1.0</metadata_license><project_license>MIT</project_license>
+  <name>Aero 16 Control Center</name>
+  <summary>Monitor and control Gigabyte Aero 16 cooling</summary>
+  <summary xml:lang="pt_BR">Monitore e controle a ventilação do Gigabyte Aero 16</summary>
+  <developer id="io.github.rhafaelcm"><name>Rhafael da Costa Martins</name></developer>
+  <description><p>A native Rust desktop application with Quiet, Normal, Gaming and linked manual fan controls, live temperatures and separate RPM readings. Validated on the Aero 16 KE5, P86VE, BIOS FB12.</p></description>
+  <launchable type="desktop-id">io.github.rhafaelcm.Aero16ControlCenterLinux.desktop</launchable>
+  <url type="homepage">https://github.com/rhafaelcm/aero16-control-center-linux</url>
+  <url type="bugtracker">https://github.com/rhafaelcm/aero16-control-center-linux/issues</url>
+  <url type="vcs-browser">https://github.com/rhafaelcm/aero16-control-center-linux</url>
+  <provides><binary>aero16-control-center-linux</binary></provides>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="@VERSION@" date="@DATE@"><description><p>First packaged release for the validated Aero 16 KE5.</p></description></release></releases>
+</component>

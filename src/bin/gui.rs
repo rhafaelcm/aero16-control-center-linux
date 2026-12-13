@@ -1,4 +1,5 @@
-use a15kb::desktop::{self, Backend, Model, Profile, Snapshot, Speed};
+mod gui_updates;
+use aero16_control_center_linux::desktop::{self, Backend, Model, Profile, Snapshot, Speed};
 #[cfg(test)]
 use eframe::egui::Rect;
 use eframe::egui::{self, Color32, FontId, Pos2, RichText, Sense, Stroke, Vec2};
@@ -37,7 +38,11 @@ struct Worker {
 
 fn start_service(stop: &AtomicBool) -> anyhow::Result<()> {
     let mut child = std::process::Command::new("pkexec")
-        .args(["/usr/bin/systemctl", "start", "a15kb.service"])
+        .args([
+            "/usr/bin/systemctl",
+            "start",
+            "aero16-control-center-linux.service",
+        ])
         .spawn()?;
     let started = Instant::now();
     loop {
@@ -83,7 +88,7 @@ impl Worker {
                         client = None;
                     }
                     if client.is_none() {
-                        client = Some(a15kb::Client::new()?);
+                        client = Some(aero16_control_center_linux::Client::new()?);
                     }
                     let backend = client.as_ref().expect("initialized client");
                     match command {
@@ -157,6 +162,8 @@ fn muted(text: &str, size: f32) -> RichText {
 }
 
 struct AeroApp {
+    supported: bool,
+    releases: gui_updates::UpdatesUi,
     model: Model,
     worker: Option<Worker>,
     capture: Option<PathBuf>,
@@ -169,9 +176,16 @@ struct AeroApp {
 impl AeroApp {
     fn new(ctx: &egui::Context, capture: Option<PathBuf>) -> Self {
         configure_style(ctx);
+        let supported = desktop::check_hardware();
+        let mut model = Model::default();
+        if let Err(error) = &supported {
+            model.error = Some(format!("{error:#}"));
+        }
         Self {
-            model: Model::default(),
-            worker: Some(Worker::new(ctx.clone())),
+            supported: supported.is_ok(),
+            releases: gui_updates::UpdatesUi::new(ctx),
+            model,
+            worker: supported.is_ok().then(|| Worker::new(ctx.clone())),
             capture,
             capture_done: Arc::new(AtomicBool::new(false)),
             started: Instant::now(),
@@ -207,7 +221,7 @@ impl AeroApp {
                 ui.add_space(5.0);
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("AERO CONTROL")
+                        RichText::new("AERO 16 CONTROL CENTER")
                             .size(21.0)
                             .strong()
                             .color(TEXT),
@@ -436,11 +450,22 @@ impl AeroApp {
                         });
                     } else if self.model.error.is_some() {
                         ui.label(
-                            RichText::new("Não foi possível acessar o controlador")
-                                .color(Color32::from_rgb(248, 181, 109))
-                                .size(12.0),
+                            RichText::new(if self.supported {
+                                "Não foi possível acessar o controlador"
+                            } else {
+                                "Modelo ou BIOS não validado"
+                            })
+                            .color(Color32::from_rgb(248, 181, 109))
+                            .size(12.0),
                         );
-                        ui.label(muted("Confira se o serviço está em execução.", 11.0));
+                        ui.label(muted(
+                            if self.supported {
+                                "Confira se o serviço está em execução."
+                            } else {
+                                "Compatível com AERO 16 KE5 / P86VE / BIOS FB12."
+                            },
+                            11.0,
+                        ));
                     } else if !connected {
                         ui.label(RichText::new("Conectando ao notebook…").size(12.0));
                         ui.label(muted("Aguardando a primeira leitura dos sensores.", 11.0));
@@ -456,7 +481,9 @@ impl AeroApp {
                     }
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !connected && self.model.error.is_some() && !self.model.busy {
+                    if !self.supported {
+                        ui.label(muted("Controle indisponível neste hardware", 12.0));
+                    } else if !connected && self.model.error.is_some() && !self.model.busy {
                         if ui
                             .add(
                                 egui::Button::new("Iniciar serviço")
@@ -506,7 +533,7 @@ impl AeroApp {
             ui.horizontal(|ui| {
                 ui.label(muted("Fechar a janela mantém o perfil aplicado.", 11.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(muted("AERO 16 KE5  ·  FB12", 10.0));
+                    self.releases.launcher(ui);
                 });
             });
         });
@@ -518,6 +545,7 @@ impl AeroApp {
 
 impl eframe::App for AeroApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.releases.logic(ctx);
         if let Some(worker) = &self.worker {
             while let Ok(update) = worker.updates.try_recv() {
                 self.model.receive(update.result, update.applied);
@@ -526,7 +554,9 @@ impl eframe::App for AeroApp {
         if self.capture_done.load(Ordering::Relaxed) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if self.model.latest.is_some() && self.started.elapsed() > Duration::from_millis(600) {
+        if (self.model.latest.is_some() || self.model.error.is_some())
+            && self.started.elapsed() > Duration::from_millis(600)
+        {
             if let Some(path) = self.capture.take() {
                 let done = Arc::clone(&self.capture_done);
                 let context = ctx.clone();
@@ -552,6 +582,7 @@ impl eframe::App for AeroApp {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| self.draw(ui));
+        self.releases.draw(ui.ctx());
     }
 }
 
@@ -647,7 +678,17 @@ fn save_png(path: &std::path::Path, image: &egui::ColorImage) -> anyhow::Result<
 }
 
 fn main() -> anyhow::Result<()> {
-    desktop::check_hardware()?;
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!(
+            "aero16-control-center-linux {}",
+            aero16_control_center_linux::VERSION
+        );
+        return Ok(());
+    }
+    if std::env::args().nth(1).as_deref() == Some("--help") {
+        println!("Usage: aero16-control-center-linux [--version | --help | --screenshot PATH]");
+        return Ok(());
+    }
     let mut args = std::env::args().skip(1);
     let capture = match args.next().as_deref() {
         None => None,
@@ -655,13 +696,13 @@ fn main() -> anyhow::Result<()> {
             args.next()
                 .ok_or_else(|| anyhow::anyhow!("missing screenshot path"))?,
         )),
-        Some(_) => anyhow::bail!("Usage: a15kb-gui [--screenshot PATH]"),
+        Some(_) => anyhow::bail!("Usage: aero16-control-center-linux [--screenshot PATH]"),
     };
     anyhow::ensure!(args.next().is_none(), "too many arguments");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Aero Control")
-            .with_app_id("a15kb-fans")
+            .with_title("Aero 16 Control Center")
+            .with_app_id("io.github.rhafaelcm.Aero16ControlCenterLinux")
             .with_icon(app_icon())
             .with_inner_size([920.0, 840.0])
             .with_min_inner_size([720.0, 640.0]),
@@ -669,7 +710,7 @@ fn main() -> anyhow::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "Aero Control",
+        "Aero 16 Control Center",
         options,
         Box::new(move |cc| Ok(Box::new(AeroApp::new(&cc.egui_ctx, capture)))),
     )
@@ -703,6 +744,8 @@ mod tests {
         );
         (
             AeroApp {
+                supported: true,
+                releases: gui_updates::UpdatesUi::default(),
                 model,
                 worker: Some(worker),
                 capture: None,

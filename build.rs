@@ -11,7 +11,7 @@ fn main() {
         interfaces: None,
         command_line: "[this is a lie. look at build.rs]".to_string(),
     };
-    const CONTROLLER: &str = "a15kb.Controller1.xml";
+    const CONTROLLER: &str = "aero16.Controller1.xml";
     println!("cargo:rerun-if-changed={CONTROLLER}");
     let xml = std::fs::read_to_string(CONTROLLER).expect("couldn't read interface");
     let out_dir = std::env::var_os("OUT_DIR").unwrap();

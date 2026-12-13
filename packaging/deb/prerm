@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+unit=aero16-control-center-linux.service
+case "$1" in
+  remove|upgrade|deconfigure)
+    if [ -d /run/systemd/system ]; then
+      if [ "$1" = upgrade ] && systemctl is-active --quiet "$unit"; then
+        : > /run/aero16-control-center-linux-upgrade-restart
+      fi
+      deb-systemd-invoke stop "$unit"
+    fi ;;
+esac

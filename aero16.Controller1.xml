@@ -3,7 +3,7 @@
     "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd" >
 
 <node xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
-  <interface name="com.offbyond.a15kb.Controller1">
+  <interface name="io.github.rhafaelcm.Aero16ControlCenterLinux.Controller1">
 
     <property name="FanMode" type="y" access="readwrite">
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="false"/>
@@ -19,7 +19,7 @@
         <doc:para>
           Attempting to set this property to a value outside those given by AllowedFixedFanSpeeds is an error.
           Reading this property may return a value outside those given by AllowedFixedFanSpeeds;
-          this is because other software (or the hardware!) could change the fixed fan speed without using a15kb.
+          this is because other software (or the hardware!) could change the fixed fan speed without using aero16-control-centerd.
         </doc:para>
       </doc>
     </property>

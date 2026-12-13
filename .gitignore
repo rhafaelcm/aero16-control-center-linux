@@ -4,3 +4,7 @@ target/
 # Hardware dumps are machine-specific and stay local.
 diagnostics/local/
 __pycache__/
+
+.vscode/
+dist/
+.packaging/

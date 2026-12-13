@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Aero 16 Control Center</vendor>
+  <vendor_url>https://github.com/rhafaelcm/aero16-control-center-linux</vendor_url>
+  <action id="io.github.rhafaelcm.Aero16ControlCenterLinux.install-update">
+    <description>Install an Aero 16 Control Center update</description>
+    <description xml:lang="pt_BR">Instalar atualização do Aero 16 Control Center</description>
+    <message>Authentication is required to install this application update.</message>
+    <message xml:lang="pt_BR">Autentique para instalar esta atualização do aplicativo.</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/aero16-control-center-linux/update-helper</annotate>
+  </action>
+</policyconfig>

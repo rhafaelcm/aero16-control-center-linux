@@ -1,0 +1,38 @@
+.TH AERO16CTL 1 "@DATE@" "@VERSION@" "Aero 16 Control Center"
+.SH NAME
+aero16ctl \- monitor and control Aero 16 cooling
+.SH SYNOPSIS
+.B aero16ctl
+.RI [ status " [" --json "] | quiet | normal | gaming | manual " intensity " | check-updates ]"
+.SH DESCRIPTION
+Controls the privileged Aero 16 Control Center service over system D-Bus.
+The validated model is GIGABYTE AERO 16 KE5 / P86VE / BIOS FB12.
+.SH COMMANDS
+.TP
+.B status
+Show CPU/GPU temperatures, both fan RPMs and the active mode.
+.TP
+.B status --json
+Show status as JSON.
+.TP
+.B quiet, normal, gaming
+Select a firmware-controlled profile.
+.TP
+.B manual 0..100
+Set one linked intensity for both fans. Zero is the minimum permitted
+cooling intensity, not a fan-off command.
+.TP
+.B check-updates
+Check the official stable GitHub release and refresh the local cache.
+.TP
+.B --version
+Print the application version without connecting to D-Bus.
+.SH SERVICE
+.B aero16-control-center-linux.service
+is enabled and started on first package installation.
+Stopping the service restores the settings captured at startup.
+.SH SEE ALSO
+.BR aero16-control-center-linux (1),
+.BR systemctl (1)
+.SH AUTHORS
+Rhafael da Costa Martins. Based on mjguynn/a15kb, under the MIT license.

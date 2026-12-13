@@ -1,0 +1,28 @@
+# Changelog
+
+Este projeto usa versionamento semântico e tags `vMAJOR.MINOR.PATCH`.
+
+## [1.0.0] - 2026-12-13
+
+Primeira versão distribuída como **Aero 16 Control Center Linux**, baseada em mjguynn/a15kb.
+
+### Adicionado
+
+- Interface nativa Rust para Aero 16 KE5 / P86VE / BIOS FB12.
+- Quiet, Normal, Gaming e Manual, com intensidade conjunta de 0 a 100 e RPMs separados.
+- Serviço systemd, CLI Rust e integração global ao menu de aplicativos.
+- Pacotes DEB para Ubuntu/Kubuntu 24.04+ e Debian 13+, e RPM para Fedora 44+.
+- Atualizações pela interface a partir de Releases oficiais, com confirmação, autenticação e verificação SHA-256.
+- CI, publicação por tag, testes de manutenção de pacotes e checksums de download.
+
+### Alterado
+
+- Identidade do projeto, nomes dos executáveis, serviço e interface D-Bus voltados ao Aero 16.
+- Serviço habilitado e iniciado na primeira instalação do pacote.
+- Preservação da habilitação administrativa em atualizações e limpeza na remoção.
+
+### Compatibilidade
+
+- Acesso ao EC limitado à identificação de hardware e firmware validada.
+- O suporte ao Aero 15 e o applet Qt antigo não são distribuídos.
+- Perfis automáticos são do firmware; a aplicação não grava preferências permanentes no BIOS.

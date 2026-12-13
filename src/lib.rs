@@ -1,31 +1,7 @@
 #![cfg(target_os = "linux")]
-//! Unofficial hardware controller for GIGABYTE AERO 15 KB laptops.
-//!
-//! # Overview
-//! [`a15kb`] is implemented using a client-server model. The server is
-//! launched with root privileges. It loads the `ec_sys` kernel module to
-//! communicate with the laptop's embedded controller and opens a D-Bus
-//! connection. Clients run at any privilege level. They connect to the
-//! socket, submit requests to the server, and receive responses.
-//!
-//! # Notes
-//! Running multiple servers at once probably isn't a good idea. I'm unsure
-//! whether concurrent writes to the embedded controller are serialized by
-//! the kernel or whether they cause a data race (which could be
-//! disasterous). My bet's on serialization, but I'm too afraid to test it.
-//!
-//! I'd like to support Windows, however...
-//!     - You can't access the embedded controller in Windows without a kernel
-//!       driver. Most people seem to use [WinRing0x64.sys], but it's flagged
-//!       as malware by many AV vendors. (Hell, maybe it is malware. I can't
-//!       find the source for it.)
-//!     - [aeroctl] is an existing solution for controlling Aero fans on
-//!       Windows. (They hijack the existing Gigabyte ACPI WMI driver instead
-//!       of installing their own kernel driver, which is a much more clever
-//!       way to gain fan access.)
-//!
-//! [aeroctl]: https://gitlab.com/wtwrp/aeroctl/
-//! [WinRing0x64.sys]: https://github.com/Soberia/EmbeddedController/blob/main/WinRing0x64.sys
+//! Native Linux cooling controls for the validated GIGABYTE AERO 16 KE5.
+//! Derived from mjguynn/a15kb (MIT); see LICENSE and README for attribution.
+//! The privileged daemon owns EC access. Unprivileged clients use system D-Bus.
 
 use dbus::blocking::{Connection, Proxy};
 use std::fmt::{Display, Formatter};
@@ -35,6 +11,9 @@ use std::time::Duration;
 #[cfg(feature = "gui")]
 pub mod desktop;
 mod diagnostics;
+pub mod updates;
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const APP_ID: &str = "io.github.rhafaelcm.Aero16ControlCenterLinux";
 mod ec;
 mod hardware;
 mod server;
@@ -44,14 +23,14 @@ mod server;
 mod client_generated {
     include! { concat!(env!("OUT_DIR"), "/client_generated.rs") }
 }
-use client_generated::ComOffbyondA15kbController1;
+use client_generated::IoGithubRhafaelcmAero16ControlCenterLinuxController1;
 
 pub use diagnostics::{diagnose, test_fans};
 pub use server::run_server;
 pub use server::ServerCfg;
 
 /// The name of the service, which always resides on the system bus.
-pub const BUS_NAME: &str = "com.offbyond.a15kb";
+pub const BUS_NAME: &str = "io.github.rhafaelcm.Aero16ControlCenterLinux";
 
 /// Laptop fan mode.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,7 +92,7 @@ pub struct ThermalInfo {
 /// Convenience alias.
 type ClientResult<T> = Result<T, dbus::Error>;
 
-/// Represents a client connection to the a15kb server.
+/// Represents a client connection to the aero16-control-centerd server.
 /// All method calls are blocking.
 pub struct Client {
     conn: Connection,
@@ -131,9 +110,11 @@ impl Client {
         F: FnMut(&Proxy<&'_ Connection>) -> ClientResult<T>,
     {
         const TIMEOUT: Duration = Duration::from_millis(1000);
-        let proxy = self
-            .conn
-            .with_proxy(BUS_NAME, "/com/offbyond/a15kb/Controller1", TIMEOUT);
+        let proxy = self.conn.with_proxy(
+            BUS_NAME,
+            "/io/github/rhafaelcm/Aero16ControlCenterLinux/Controller1",
+            TIMEOUT,
+        );
         f(&proxy)
     }
 
@@ -251,4 +232,9 @@ impl TryFrom<f64> for Percent {
     fn try_from(value: f64) -> Result<Self, Self::Error> {
         Self::new(value).ok_or(FromPercentError {})
     }
+}
+
+/// Validate the exact hardware profile without opening or modifying the EC.
+pub fn check_hardware() -> anyhow::Result<()> {
+    hardware::Hardware::detect().map(|_| ())
 }

@@ -11,6 +11,7 @@ use std::time::Duration;
 #[cfg(feature = "gui")]
 pub mod desktop;
 mod diagnostics;
+pub mod telemetry;
 pub mod updates;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const APP_ID: &str = "io.github.rhafaelcm.Aero16ControlCenterLinux";

@@ -12,7 +12,7 @@ Repositório: https://github.com/rhafaelcm/aero16-control-center-linux
 
 ```bash
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
-git tag -a "v$version" -m "Aero 16 Control Center Linux $version"
+git tag -a "v$version" -m "$version"
 git push origin "v$version"
 ```
 
@@ -26,6 +26,9 @@ O workflow Release valida a versão, executa as verificações, gera o DEB e o R
 e publica ambos com `SHA256SUMS`. O Release fica em draft até os arquivos estarem
 completos. Nenhum GitHub CLI é necessário; o workflow usa o token automático do
 Actions e a API do GitHub.
+
+O título de cada Release é somente a versão do pacote, por exemplo `1.2.0`;
+a tag correspondente mantém o prefixo `v`, por exemplo `v1.2.0`.
 
 Releases já publicadas não são substituídas pelo workflow. Para uma correção,
 publique uma nova versão. Tags de pré-lançamento não são publicadas pelo fluxo

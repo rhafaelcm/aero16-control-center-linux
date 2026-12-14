@@ -1,3 +1,4 @@
+mod gui_dashboard;
 mod gui_updates;
 use aero16_control_center_linux::desktop::{self, Backend, Model, Profile, Snapshot, Speed};
 #[cfg(test)]
@@ -27,6 +28,7 @@ enum Command {
 struct Update {
     result: Result<Snapshot, String>,
     applied: bool,
+    dashboard: aero16_control_center_linux::telemetry::Dashboard,
 }
 
 struct Worker {
@@ -106,6 +108,7 @@ impl Worker {
                     .send(Update {
                         result,
                         applied: command.is_some(),
+                        dashboard: aero16_control_center_linux::telemetry::Dashboard::collect(),
                     })
                     .is_err()
                 {
@@ -166,6 +169,7 @@ struct AeroApp {
     background: bool,
     releases: gui_updates::UpdatesUi,
     model: Model,
+    dashboard: gui_dashboard::Panel,
     worker: Option<Worker>,
     capture: Option<PathBuf>,
     capture_done: Arc<AtomicBool>,
@@ -191,6 +195,7 @@ impl AeroApp {
                 gui_updates::UpdatesUi::new(ctx)
             },
             model,
+            dashboard: gui_dashboard::Panel::default(),
             worker: (supported.is_ok() && !background).then(|| Worker::new(ctx.clone())),
             capture,
             capture_done: Arc::new(AtomicBool::new(false)),
@@ -271,7 +276,13 @@ impl AeroApp {
                         });
                 });
             });
-            ui.add_space(28.0);
+            ui.add_space(12.0);
+            self.dashboard.navigation(ui);
+            ui.add_space(18.0);
+            if !self.dashboard.cooling() {
+                self.dashboard.draw(ui);
+                return;
+            }
             ui.label(
                 RichText::new("Ventilação do notebook")
                     .size(27.0)
@@ -543,7 +554,9 @@ impl AeroApp {
                 });
             });
         });
-        if ctx.input(|input| input.modifiers.ctrl && input.key_pressed(egui::Key::Enter)) {
+        if self.dashboard.cooling()
+            && ctx.input(|input| input.modifiers.ctrl && input.key_pressed(egui::Key::Enter))
+        {
             self.apply();
         }
     }
@@ -565,6 +578,7 @@ impl eframe::App for AeroApp {
         }
         if let Some(worker) = &self.worker {
             while let Ok(update) = worker.updates.try_recv() {
+                self.dashboard.receive(update.dashboard);
                 self.model.receive(update.result, update.applied);
             }
         }
@@ -775,6 +789,7 @@ mod tests {
                 background: false,
                 releases: gui_updates::UpdatesUi::default(),
                 model,
+                dashboard: gui_dashboard::Panel::default(),
                 worker: Some(worker),
                 capture: None,
                 capture_done: Arc::new(AtomicBool::new(false)),
@@ -787,7 +802,7 @@ mod tests {
 
     fn frame(ctx: &egui::Context, app: &mut AeroApp, events: Vec<egui::Event>) {
         let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(920.0, 840.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(920.0, 1000.0))),
             events,
             ..Default::default()
         };

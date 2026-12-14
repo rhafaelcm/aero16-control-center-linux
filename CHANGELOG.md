@@ -2,6 +2,23 @@
 
 Este projeto usa versionamento semântico e tags `vMAJOR.MINOR.PATCH`.
 
+## [1.2.0] - 2026-12-13
+
+### Adicionado
+
+- Abas Ventilação, Sensores e Bateria na interface Rust.
+- Temperaturas do pacote e dos núcleos da CPU, SSD NVMe e adaptador Wi-Fi pelas interfaces hwmon do Linux, com fontes, limites e alertas disponíveis.
+- Painel de bateria com estado, percentual, tensão, corrente, carga elétrica e energia atual, plena e de projeto.
+- Exibição do brilho da tela e do estado de bloqueio dos rádios Wi-Fi e Bluetooth, sem alterar suas configurações.
+- Coleta de sensores sem privilégios, independente da conexão ao serviço de ventilação, com descarte de leituras ausentes e indicação de coleta atrasada.
+- Relatório da validação de firmware e plano para recursos ainda não comprovados.
+
+### Alterado
+
+- Títulos das Releases passam a usar somente a versão, como `1.2.0`.
+- Leituras térmicas adicionais se limitam a drivers com sensores identificados; zonas ACPI com possíveis valores de fallback não são promovidas a sensores físicos.
+- Ciclos, temperatura e desgaste da bateria permanecem indisponíveis na interface até validação; valores ausentes não são apresentados como zero.
+
 ## [1.1.0] - 2026-12-13
 
 ### Adicionado

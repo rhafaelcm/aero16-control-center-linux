@@ -29,6 +29,7 @@ function fixture(t, existing) {
         },
         async createRelease(params) {
             assert.equal(params.tag_name, `v${version}`);
+            assert.equal(params.name, version, 'release title must match the package version');
             assert.equal(params.draft, true);
             assert.equal(params.prerelease, false);
             assert.match(params.body, /Patch notes/);
@@ -52,6 +53,7 @@ function fixture(t, existing) {
         async updateRelease(params) {
             assert.equal(params.release_id, 7);
             assert.equal(params.draft, false);
+            assert.equal(params.name, version, 'resumed drafts must also use the version as title');
             assert.equal(params.make_latest, 'true');
             assert.deepEqual([...uploaded.keys()], [...names, 'SHA256SUMS']);
             events.push('publish');

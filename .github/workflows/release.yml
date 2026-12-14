@@ -51,11 +51,11 @@ jobs:
             try { release = (await github.rest.repos.getReleaseByTag({...context.repo, tag})).data; }
             catch (error) { if (error.status !== 404) throw error; }
             if (release && !release.draft) throw new Error('Published releases are immutable; create a new version');
-            if (!release) release = (await github.rest.repos.createRelease({...params, name: `Aero 16 Control Center ${version}`, body, draft: true, prerelease: false})).data;
+            if (!release) release = (await github.rest.repos.createRelease({...params, name: version, body, draft: true, prerelease: false})).data;
             const existing = (await github.rest.repos.listReleaseAssets({...context.repo, release_id: release.id})).data;
             for (const name of [...files, 'SHA256SUMS']) {
               const old = existing.find(asset => asset.name === name);
               if (old) await github.rest.repos.deleteReleaseAsset({...context.repo, asset_id: old.id});
               await github.rest.repos.uploadReleaseAsset({...context.repo, release_id: release.id, name, data: fs.readFileSync(`dist/${name}`)});
             }
-            await github.rest.repos.updateRelease({...context.repo, release_id: release.id, name: `Aero 16 Control Center ${version}`, body, draft: false, make_latest: 'true'});
+            await github.rest.repos.updateRelease({...context.repo, release_id: release.id, name: version, body, draft: false, make_latest: 'true'});

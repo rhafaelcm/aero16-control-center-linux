@@ -15,6 +15,9 @@ Aplicação nativa em **Rust** para monitorar e controlar a ventilação do Giga
 - Perfis **Quiet**, **Normal**, **Gaming** e **Manual**.
 - Um único ajuste manual de intensidade para as duas ventoinhas.
 - Leitura separada dos RPMs, com temperaturas de CPU e GPU.
+- Aba **Sensores** com temperaturas do pacote e núcleos da CPU, SSD NVMe e Wi-Fi, fontes, limites e alertas disponíveis.
+- Aba **Bateria** com carga, tensão, corrente, capacidade e energia informadas pelo sistema.
+- Consulta do brilho atual da tela e do estado dos rádios Wi-Fi e Bluetooth.
 - Interface responsiva, sem executar a janela como administrador.
 - Serviço habilitado automaticamente na instalação, com proteção térmica no modo manual.
 - Versão instalada e botão de atualização sempre visíveis na tela principal.
@@ -45,13 +48,13 @@ Baixe o pacote da sua distribuição em **[Releases](https://github.com/rhafaelc
 ### Ubuntu, Kubuntu e Debian
 
 ```bash
-sudo apt install ./aero16-control-center-linux_1.1.0_amd64.deb
+sudo apt install ./aero16-control-center-linux_1.2.0_amd64.deb
 ```
 
 ### Fedora
 
 ```bash
-sudo dnf install ./aero16-control-center-linux-1.1.0-1.x86_64.rpm
+sudo dnf install ./aero16-control-center-linux-1.2.0-1.x86_64.rpm
 ```
 
 O pacote instala a aplicação no menu como **Aero 16 Control Center**, seu ícone e o serviço **`aero16-control-center-linux.service`**. Na primeira instalação o serviço é habilitado no boot e iniciado. A interface não abre automaticamente durante a instalação.
@@ -71,6 +74,10 @@ aero16-control-center-linux
 Escolha o perfil e clique em **Aplicar perfil**. No Manual, a intensidade vai de 0 a 100 e é aplicada às duas ventoinhas juntas. O valor 0 representa a menor intensidade permitida, não um comando de desligamento. Os RPMs podem diferir mesmo com comandos iguais.
 
 Quiet, Normal e Gaming selecionam flags do firmware: a aplicação não cria curvas próprias para esses perfis. Quiet pode reduzir ou interromper as ventoinhas conforme o firmware. Sua curva completa e seu impacto no desempenho ainda não foram caracterizados.
+
+As abas **Sensores** e **Bateria** consultam as interfaces de leitura do Linux, sem executar métodos ACPI ou escrever no EC. As leituras adicionais continuam funcionando quando o serviço de ventilação está desconectado. Sensores ausentes aparecem como indisponíveis; a tela indica quando uma coleta fica atrasada. O estado de rádio habilitado não significa conexão a uma rede ou dispositivo.
+
+Capacidades da bateria são valores informados pelo firmware. Quando necessário, a energia é calculada a partir da carga elétrica e da tensão nominal. Ciclos, temperatura e desgaste ainda não foram validados neste BIOS. O controle de iluminação do teclado, o limite de carga e outras escritas de firmware aguardam validação descrita no [relatório da investigação](docs/FIRMWARE-VALIDATION-AERO-16-KE5.md).
 
 Fechar a janela mantém o perfil aplicado. Parar o serviço restaura o estado capturado quando ele iniciou. Durante o modo Manual, o daemon verifica as temperaturas e tenta devolver o controle ao perfil Gaming se CPU/GPU atingir 90 °C ou houver uma falha de leitura relevante. Essa verificação não substitui a proteção do firmware.
 

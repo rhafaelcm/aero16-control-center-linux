@@ -55,9 +55,32 @@ impl UpdatesUi {
             check: updates::load_cache(),
             ..Default::default()
         };
-        // Each launch checks fresh metadata. A cached result alone never starts
-        // an installation, and a reboot need not wait for a daily cache to expire.
-        ui.check(ctx);
+        // Skip closely spaced automatic checks. Cached metadata alone never
+        // starts installation; the manual button can request a fresh check.
+        if ui
+            .check
+            .as_ref()
+            .is_none_or(|check| updates::automatic_check_due(check, updates::now()))
+        {
+            ui.check(ctx);
+        } else {
+            ui.finished = true;
+            if let Some(check) = ui
+                .check
+                .as_ref()
+                .filter(|check| check.retry_at > updates::now())
+            {
+                ui.error = Some(format!(
+                    "Aguardando a próxima tentativa de atualização: {} segundos.",
+                    check.retry_at.saturating_sub(updates::now())
+                ));
+            } else {
+                ui.notice = Some(
+                    "Consulta automática recente. Use Verificar atualizações para consultar novamente."
+                        .into(),
+                );
+            }
+        }
         ctx.request_repaint();
         ui
     }
@@ -321,7 +344,7 @@ impl UpdatesUi {
                     self.check(ctx);
                 }
                 ui.add_space(8.0);
-                ui.weak("A verificação ocorre ao entrar na sessão e ao abrir o aplicativo. Downloads e instalação são automáticos; a autorização administrativa é solicitada pelo Linux.");
+                ui.weak("A verificação ocorre no login e ao abrir o aplicativo, com intervalo automático de 15 minutos. A consulta manual respeita pausas pedidas pelo servidor. A instalação exige autorização administrativa pelo Linux.");
             });
         if !self.installing {
             self.open = open;
@@ -342,6 +365,7 @@ mod tests {
             checked_at: updates::now(),
             package_available: true,
             last_error: None,
+            retry_at: 0,
         }
     }
 

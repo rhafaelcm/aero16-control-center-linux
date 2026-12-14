@@ -1,4 +1,4 @@
-//! Public GitHub release discovery and verified package downloads.
+//! Static release manifests and verified package downloads; no GitHub REST API.
 use anyhow::{bail, ensure, Context, Result};
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -15,8 +15,10 @@ pub const PACKAGE: &str = "aero16-control-center-linux";
 pub const REPOSITORY: &str = "rhafaelcm/aero16-control-center-linux";
 pub const RELEASES_URL: &str = "https://github.com/rhafaelcm/aero16-control-center-linux/releases";
 pub const HELPER: &str = "/usr/libexec/aero16-control-center-linux/update-helper";
-const API: &str = "https://api.github.com/repos/rhafaelcm/aero16-control-center-linux/releases";
+pub const MANIFEST_URL: &str =
+    "https://github.com/rhafaelcm/aero16-control-center-linux/releases/latest/download/update.json";
 const MAX_PACKAGE: u64 = 256 * 1024 * 1024;
+const AUTOMATIC_INTERVAL: u64 = 15 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -65,21 +67,15 @@ impl Format {
 #[derive(Debug, Deserialize)]
 struct Asset {
     name: String,
-    browser_download_url: String,
+    url: String,
     size: u64,
+    sha256: String,
 }
 #[derive(Debug, Deserialize)]
-struct Release {
-    tag_name: String,
-    #[serde(default)]
-    html_url: String,
-    #[serde(default)]
-    body: Option<String>,
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    prerelease: bool,
-    #[serde(default)]
+struct Manifest {
+    schema_version: u32,
+    version: String,
+    notes: String,
     assets: Vec<Asset>,
 }
 
@@ -92,6 +88,8 @@ pub struct Check {
     pub package_available: bool,
     #[serde(default)]
     pub last_error: Option<String>,
+    #[serde(default)]
+    pub retry_at: u64,
 }
 impl Check {
     pub fn available(&self) -> bool {
@@ -120,41 +118,114 @@ fn agent(seconds: u64) -> ureq::Agent {
         .build()
         .into()
 }
-fn fetch_release(url: &str) -> Result<Option<Release>> {
-    let request = agent(15)
+#[derive(Debug)]
+struct RetryLater(u64);
+impl std::fmt::Display for RetryLater {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "O servidor pediu uma pausa. Tente novamente em {} segundos.",
+            self.0.saturating_sub(now())
+        )
+    }
+}
+impl std::error::Error for RetryLater {}
+
+fn retry_time(retry_after: Option<&str>, reset: Option<&str>, current: u64) -> u64 {
+    let delay = retry_after
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(60)
+        .max(1);
+    current
+        .saturating_add(delay)
+        .max(reset.and_then(|s| s.parse().ok()).unwrap_or(0))
+}
+
+fn fetch_manifest(url: &str) -> Result<Option<Manifest>> {
+    let mut response = agent(15)
         .get(url)
         .header("User-Agent", &format!("{PACKAGE}/{}", crate::VERSION))
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28");
-    match request.call() {
-        Ok(mut response) => Ok(Some(
+        .header("Accept", "application/json")
+        .header("Cache-Control", "no-cache")
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()
+        .context("Não foi possível consultar o manifesto de atualização")?;
+    match response.status().as_u16() {
+        200 => Ok(Some(
             response
                 .body_mut()
                 .with_config()
                 .limit(1024 * 1024)
                 .read_json()?,
         )),
-        Err(ureq::Error::StatusCode(404)) => Ok(None),
-        Err(ureq::Error::StatusCode(403 | 429)) => {
-            bail!("O GitHub limitou temporariamente as consultas. Tente novamente mais tarde.")
+        404 => Ok(None),
+        403 | 429 | 503 => {
+            let header = |name: &str| response.headers().get(name).and_then(|v| v.to_str().ok());
+            Err(RetryLater(retry_time(
+                header("retry-after"),
+                header("x-ratelimit-reset"),
+                now(),
+            ))
+            .into())
         }
-        Err(error) => Err(error).context("Não foi possível consultar os Releases do GitHub"),
+        status => bail!("Não foi possível consultar o manifesto de atualização (HTTP {status})"),
     }
 }
-fn release_version(release: &Release) -> Result<Version> {
-    let version = Version::parse(
-        release
-            .tag_name
-            .strip_prefix('v')
-            .context("Tag sem prefixo v")?,
-    )?;
+fn manifest_url(version: &Version) -> String {
+    format!("{RELEASES_URL}/download/v{version}/update.json")
+}
+
+fn valid_hash(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn manifest_version(manifest: &Manifest) -> Result<Version> {
     ensure!(
-        !release.draft && !release.prerelease && version.pre.is_empty() && version.build.is_empty(),
-        "Release não estável"
+        manifest.schema_version == 1,
+        "Formato de manifesto não suportado"
     );
+    let version = Version::parse(&manifest.version)?;
+    ensure!(
+        version.pre.is_empty()
+            && version.build.is_empty()
+            && version.to_string() == manifest.version,
+        "Versão de atualização inválida ou não estável"
+    );
+    let names = [
+        Format::Deb.asset_name(&version),
+        Format::Rpm.asset_name(&version),
+        "SHA256SUMS".into(),
+    ];
+    ensure!(
+        manifest.assets.len() == names.len(),
+        "Lista de arquivos do manifesto inválida"
+    );
+    for name in names {
+        let asset = manifest_asset(manifest, &name)?;
+        let limit = if name == "SHA256SUMS" {
+            65536
+        } else {
+            MAX_PACKAGE
+        };
+        ensure!(
+            asset.size > 0 && asset.size <= limit && valid_hash(&asset.sha256),
+            "Tamanho ou SHA256 inválido no manifesto"
+        );
+        asset_url(asset, &version)?;
+    }
     Ok(version)
 }
-fn summarize(release: Option<Release>, format: Option<Format>) -> Result<Check> {
+
+fn manifest_asset<'a>(manifest: &'a Manifest, name: &str) -> Result<&'a Asset> {
+    let mut assets = manifest.assets.iter().filter(|a| a.name == name);
+    let asset = assets.next().context("Arquivo ausente no manifesto")?;
+    ensure!(assets.next().is_none(), "Arquivo duplicado no manifesto");
+    Ok(asset)
+}
+
+fn summarize(manifest: Option<Manifest>, format: Option<Format>) -> Result<Check> {
     let mut check = Check {
         latest: None,
         release_url: RELEASES_URL.into(),
@@ -162,35 +233,34 @@ fn summarize(release: Option<Release>, format: Option<Format>) -> Result<Check> 
         checked_at: now(),
         package_available: false,
         last_error: None,
+        retry_at: 0,
     };
-    if let Some(release) = release {
-        let version = release_version(&release)?;
-        check.package_available = format.is_some_and(|format| {
-            release
-                .assets
-                .iter()
-                .any(|a| a.name == format.asset_name(&version))
-        }) && release.assets.iter().any(|a| a.name == "SHA256SUMS");
+    if let Some(manifest) = manifest {
+        let version = manifest_version(&manifest)?;
+        check.package_available = format.is_some();
         check.latest = Some(version.to_string());
-        check.notes = release.body.unwrap_or_default();
-        let expected = format!("{RELEASES_URL}/tag/v{version}");
-        check.release_url = if release.html_url == expected {
-            release.html_url
-        } else {
-            expected
-        };
+        check.notes = manifest.notes;
+        check.release_url = format!("{RELEASES_URL}/tag/v{version}");
     }
     Ok(check)
 }
 pub fn check() -> Result<Check> {
-    summarize(
-        fetch_release(&format!("{API}/latest"))?,
-        Format::detect().ok(),
-    )
+    summarize(fetch_manifest(MANIFEST_URL)?, Format::detect().ok())
 }
-/// Cache status for display; each application launch or manual check queries
-/// fresh metadata before deciding whether to install an update.
+/// Cached display data never authorizes installation. Automatic checks may be
+/// skipped briefly; manual checks still respect a server-requested pause.
+pub fn automatic_check_due(check: &Check, current: u64) -> bool {
+    current >= check.retry_at
+        && (check.last_error.is_some()
+            || current
+                .checked_sub(check.checked_at)
+                .is_none_or(|age| age >= AUTOMATIC_INTERVAL))
+}
+
 pub fn check_and_cache() -> Result<Check> {
+    if let Some(check) = load_cache().filter(|c| c.retry_at > now()) {
+        return Err(RetryLater(check.retry_at).into());
+    }
     match check() {
         Ok(check) => {
             let _ = save_cache(&check);
@@ -204,9 +274,13 @@ pub fn check_and_cache() -> Result<Check> {
                 checked_at: now(),
                 package_available: false,
                 last_error: None,
+                retry_at: 0,
             });
             cached.checked_at = now();
             cached.last_error = Some(error.to_string());
+            cached.retry_at = error
+                .downcast_ref::<RetryLater>()
+                .map_or_else(|| now().saturating_add(60), |e| e.0);
             let _ = save_cache(&cached);
             Err(error)
         }
@@ -236,14 +310,14 @@ pub fn save_cache(check: &Check) -> Result<()> {
 }
 fn asset_url<'a>(asset: &'a Asset, version: &Version) -> Result<&'a str> {
     ensure!(
-        asset.browser_download_url
+        asset.url
             == format!(
                 "https://github.com/{REPOSITORY}/releases/download/v{version}/{}",
                 asset.name
             ),
         "Origem do arquivo não corresponde ao repositório oficial"
     );
-    Ok(&asset.browser_download_url)
+    Ok(&asset.url)
 }
 fn download(url: &str, dest: &Path, limit: u64) -> Result<()> {
     let mut response = agent(180).get(url).header("User-Agent", PACKAGE).call()?;
@@ -256,6 +330,19 @@ fn download(url: &str, dest: &Path, limit: u64) -> Result<()> {
     ensure!(copied <= limit, "Arquivo excedeu o limite esperado");
     output.flush()?;
     Ok(())
+}
+
+fn download_asset(asset: &Asset, version: &Version, dest: &Path, limit: u64) -> Result<()> {
+    download(asset_url(asset, version)?, dest, limit)?;
+    ensure!(
+        fs::metadata(dest)?.len() == asset.size,
+        "Download incompleto"
+    );
+    verify_checksum(
+        dest,
+        &format!("{}  {}\n", asset.sha256, asset.name),
+        &asset.name,
+    )
 }
 pub fn verify_checksum(file: &Path, manifest: &str, name: &str) -> Result<()> {
     let mut matches = manifest.lines().filter_map(|line| {
@@ -377,36 +464,22 @@ pub fn install(version_text: &str) -> Result<()> {
         version > installed_version(format)?,
         "A versão solicitada não é mais recente que a instalada"
     );
+    // Pin metadata to the requested release, even if latest changes while the
+    // user is authenticating. Never accept URLs or hashes from the GUI cache.
     let release =
-        fetch_release(&format!("{API}/tags/v{version}"))?.context("Release não encontrada")?;
+        fetch_manifest(&manifest_url(&version))?.context("Manifesto da versão não encontrado")?;
     ensure!(
-        release_version(&release)? == version,
-        "Tag não corresponde à versão solicitada"
+        manifest_version(&release)? == version,
+        "Manifesto não corresponde à versão solicitada"
     );
     let name = format.asset_name(&version);
-    let package = release
-        .assets
-        .iter()
-        .find(|a| a.name == name)
-        .context("Pacote não disponível")?;
-    let sums = release
-        .assets
-        .iter()
-        .find(|a| a.name == "SHA256SUMS")
-        .context("Manifesto de integridade ausente")?;
-    ensure!(
-        package.size > 0 && package.size <= MAX_PACKAGE && sums.size <= 65536,
-        "Tamanho do arquivo inválido"
-    );
+    let package = manifest_asset(&release, &name)?;
+    let sums = manifest_asset(&release, "SHA256SUMS")?;
     let stage = tempfile::tempdir_in(base)?;
     let file = stage.path().join(&name);
     let manifest = stage.path().join("SHA256SUMS");
-    download(asset_url(sums, &version)?, &manifest, 65536)?;
-    download(asset_url(package, &version)?, &file, MAX_PACKAGE)?;
-    ensure!(
-        fs::metadata(&file)?.len() == package.size,
-        "Download incompleto"
-    );
+    download_asset(sums, &version, &manifest, 65536)?;
+    download_asset(package, &version, &file, MAX_PACKAGE)?;
     verify_checksum(&file, &fs::read_to_string(&manifest)?, &name)?;
     verify_metadata(&file, format, &version)?;
     let status = match format {
@@ -450,34 +523,95 @@ mod tests {
             "aero16-control-center-linux_1.0.0_amd64.deb"
         );
     }
+    fn manifest_fixture(version: &Version) -> Manifest {
+        Manifest {
+            schema_version: 1,
+            version: version.to_string(),
+            notes: "Notas da versão".into(),
+            assets: [
+                Format::Deb.asset_name(version),
+                Format::Rpm.asset_name(version),
+                "SHA256SUMS".into(),
+            ]
+            .into_iter()
+            .map(|name| Asset {
+                url: format!("{RELEASES_URL}/download/v{version}/{name}"),
+                name,
+                size: 1,
+                sha256: "0".repeat(64),
+            })
+            .collect(),
+        }
+    }
+
     #[test]
-    fn semver_and_release_validation() {
+    fn semver_and_static_manifest_validation() {
         let current = Version::parse(crate::VERSION).unwrap();
         let version = Version::new(current.major, current.minor + 1, 0);
-        let release = Release {
-            tag_name: format!("v{version}"),
-            html_url: "https://example.org".into(),
-            body: None,
-            draft: false,
-            prerelease: false,
-            assets: vec![
-                Asset {
-                    name: Format::Deb.asset_name(&version),
-                    browser_download_url: String::new(),
-                    size: 1,
-                },
-                Asset {
-                    name: "SHA256SUMS".into(),
-                    browser_download_url: String::new(),
-                    size: 1,
-                },
-            ],
-        };
-        let result = summarize(Some(release), Some(Format::Deb)).unwrap();
+        let result = summarize(Some(manifest_fixture(&version)), Some(Format::Deb)).unwrap();
         assert!(result.available());
-        assert!(result.release_url.starts_with(RELEASES_URL));
+        assert_eq!(result.release_url, format!("{RELEASES_URL}/tag/v{version}"));
+        assert_eq!(result.notes, "Notas da versão");
+        assert_eq!(
+            manifest_url(&version),
+            format!("{RELEASES_URL}/download/v{version}/update.json")
+        );
         assert!(!summarize(None, Some(Format::Deb)).unwrap().available());
+        assert!(!summarize(Some(manifest_fixture(&version)), None)
+            .unwrap()
+            .available());
         assert!(Version::parse("1.10.0").unwrap() > Version::parse("1.9.0").unwrap());
+    }
+
+    #[test]
+    fn reject_unsafe_incomplete_or_inconsistent_update_manifests() {
+        let version = Version::new(1, 2, 1);
+        for invalid in ["1.2.1-beta.1", "1.2.1+local", "v1.2.1", "../1.2.1"] {
+            let mut manifest = manifest_fixture(&version);
+            manifest.version = invalid.into();
+            assert!(manifest_version(&manifest).is_err());
+        }
+        let mut manifest = manifest_fixture(&version);
+        manifest.schema_version = 2;
+        assert!(manifest_version(&manifest).is_err());
+        let mut manifest = manifest_fixture(&version);
+        manifest.assets.pop();
+        assert!(manifest_version(&manifest).is_err());
+        let mut manifest = manifest_fixture(&version);
+        manifest.assets[0].name = manifest.assets[1].name.clone();
+        assert!(manifest_version(&manifest).is_err());
+        for url in ["https://evil.invalid/package.deb", "http://github.com/package.deb", "https://github.com/rhafaelcm/aero16-control-center-linux/releases/latest/download/package.deb"] {
+            let mut manifest = manifest_fixture(&version);
+            manifest.assets[0].url = url.into();
+            assert!(manifest_version(&manifest).is_err());
+        }
+        for size in [0, MAX_PACKAGE + 1] {
+            let mut manifest = manifest_fixture(&version);
+            manifest.assets[0].size = size;
+            assert!(manifest_version(&manifest).is_err());
+        }
+        let mut manifest = manifest_fixture(&version);
+        manifest.assets[2].size = 65537;
+        assert!(manifest_version(&manifest).is_err());
+        let mut manifest = manifest_fixture(&version);
+        manifest.assets[0].sha256 = "z".repeat(64);
+        assert!(manifest_version(&manifest).is_err());
+    }
+
+    #[test]
+    fn automatic_checks_observe_the_interval_and_server_pause() {
+        let mut check = summarize(None, None).unwrap();
+        check.checked_at = 1000;
+        assert!(!automatic_check_due(&check, 1001));
+        assert!(automatic_check_due(&check, 1900));
+        assert!(automatic_check_due(&check, 999)); // clock moved backwards
+        check.last_error = Some("temporarily unavailable".into());
+        check.retry_at = 2000;
+        assert!(!automatic_check_due(&check, 1999));
+        assert!(automatic_check_due(&check, 2000));
+        assert_eq!(retry_time(Some("120"), None, 1000), 1120);
+        assert_eq!(retry_time(Some("120"), Some("1300"), 1000), 1300);
+        assert_eq!(retry_time(None, None, 1000), 1060);
     }
     #[test]
     fn reject_corrupt_or_missing_checksums_and_untrusted_urls() {
@@ -501,8 +635,9 @@ mod tests {
         );
         let asset = Asset {
             name: "package.deb".into(),
-            browser_download_url: "https://evil.invalid/package.deb".into(),
+            url: "https://evil.invalid/package.deb".into(),
             size: 1,
+            sha256: digest,
         };
         assert!(asset_url(&asset, &Version::new(1, 0, 0)).is_err());
     }

@@ -48,13 +48,13 @@ Baixe o pacote da sua distribuição em **[Releases](https://github.com/rhafaelc
 ### Ubuntu, Kubuntu e Debian
 
 ```bash
-sudo apt install ./aero16-control-center-linux_1.2.0_amd64.deb
+sudo apt install ./aero16-control-center-linux_1.2.1_amd64.deb
 ```
 
 ### Fedora
 
 ```bash
-sudo dnf install ./aero16-control-center-linux-1.2.0-1.x86_64.rpm
+sudo dnf install ./aero16-control-center-linux-1.2.1-1.x86_64.rpm
 ```
 
 O pacote instala a aplicação no menu como **Aero 16 Control Center**, seu ícone e o serviço **`aero16-control-center-linux.service`**. Na primeira instalação o serviço é habilitado no boot e iniciado. A interface não abre automaticamente durante a instalação.
@@ -102,9 +102,13 @@ As configurações são estados do EC em execução; não há garantia de persis
 
 A barra fixa no topo mostra **Versão instalada** e o botão **Verificar atualizações**, mesmo quando o restante da janela estiver rolado. O botão consulta a última Release estável e, se houver uma versão compatível mais recente, inicia o download e a instalação. A área **Sobre** exibe detalhes, notas e mensagens da operação.
 
-Também há uma consulta nova ao abrir o aplicativo e ao entrar na sessão gráfica. O verificador de login encerra silenciosamente quando não há atualização ou a rede está indisponível. Quando encontra uma versão nova, abre a janela e inicia a instalação. O Linux poderá pedir a senha de administrador; o aplicativo não contorna essa autorização. A entrada pode ser desativada nas configurações de inicialização automática do ambiente gráfico.
+Ao abrir o aplicativo e ao entrar na sessão gráfica, o verificador consulta quando a última verificação automática já tem pelo menos 15 minutos. O botão manual solicita uma consulta nova, respeitando pausas pedidas pelo servidor. O verificador de login encerra silenciosamente quando não há atualização, a consulta foi recente ou a rede está indisponível. Quando encontra uma versão nova em uma consulta válida, abre a janela e inicia a instalação. O Linux poderá pedir a senha de administrador; o aplicativo não contorna essa autorização. A entrada pode ser desativada nas configurações de inicialização automática do ambiente gráfico.
 
-O auxiliar administrativo busca o pacote exclusivamente nos Releases deste projeto, verifica SHA-256, identidade, arquitetura e versão, e chama `apt` ou `dnf`. Após a autenticação, o processo não exige comandos no terminal. Nenhum token GitHub é necessário no aplicativo. Uma falha de consulta não interrompe o controle das ventoinhas. Uma consulta antiga em cache não inicia a instalação, e atualizações concorrentes são bloqueadas.
+O aplicativo consulta o manifesto estático em **[update.json](https://github.com/rhafaelcm/aero16-control-center-linux/releases/latest/download/update.json)**. A interface e o auxiliar administrativo não usam a API REST do GitHub nem precisam de token. Esse endereço usa o formato de [download da última release documentado pelo GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases); o conteúdo JSON é um formato versionado deste projeto.
+
+O auxiliar baixa novamente o manifesto, fixado à tag solicitada, sem confiar em URLs ou hashes enviados pela interface. Ele busca o pacote exclusivamente nos Releases deste projeto, confere nomes, tamanhos, SHA-256 e `SHA256SUMS`, valida identidade, arquitetura e versão, e chama `apt` ou `dnf`. Após a autenticação, o processo não exige comandos no terminal. Uma falha de consulta não interrompe o controle das ventoinhas. Uma consulta antiga em cache não inicia a instalação, e atualizações concorrentes são bloqueadas.
+
+Versões até 1.2.0 ainda usam a API anterior. Se o GitHub estiver bloqueando suas consultas, a primeira instalação da 1.2.1 precisa ser feita pelo pacote baixado no navegador; a correção passa a valer após essa atualização. Não é necessário um arquivo `.zsync` para este fluxo.
 
 O atualizador e a verificação no login exigem uma primeira instalação por DEB/RPM. A instalação manual legada chamada **Aero Control** não contém esses componentes e não passa a atualizar por reiniciar o computador. Faça a [migração inicial](docs/MIGRATION.md) para usar esse fluxo. Após uma atualização, o aplicativo reabre automaticamente para carregar a nova interface; se isso falhar, a janela oferece **Reabrir aplicativo**.
 

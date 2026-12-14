@@ -2,6 +2,21 @@
 
 Este projeto usa versionamento semântico e tags `vMAJOR.MINOR.PATCH`.
 
+## [1.2.1] - 2026-12-14
+
+### Corrigido
+
+- Consulta de atualizações passa a baixar `update.json` pelo endereço estável `releases/latest/download/update.json`, sem usar a API REST do GitHub no aplicativo.
+- O auxiliar administrativo também deixa de consultar a API: baixa o manifesto da versão solicitada por um endereço fixado à tag, evitando troca de versão durante a autenticação.
+- Validação do formato do manifesto, versão estável, origem oficial, nomes, tamanhos, duplicações e hashes de todos os arquivos antes da instalação.
+- Download do pacote e de `SHA256SUMS` verificado contra o manifesto, preservando as verificações de identidade, arquitetura e versão pelo gerenciador de pacotes.
+- Intervalo de 15 minutos entre verificações automáticas e pausa persistida após falhas; consultas manuais respeitam `Retry-After` em segundos e `X-RateLimit-Reset` quando fornecidos pelo servidor.
+
+### Adicionado
+
+- Publicação automática de `update.json` pelo Actions, junto do DEB, RPM e `SHA256SUMS`, antes de tornar a release pública.
+- Testes dos hashes e URLs do manifesto publicado, rejeição de metadados inconsistentes e intervalos de consulta.
+
 ## [1.2.0] - 2026-12-13
 
 ### Adicionado

@@ -55,7 +55,7 @@ function fixture(t, existing) {
             assert.equal(params.draft, false);
             assert.equal(params.name, version, 'resumed drafts must also use the version as title');
             assert.equal(params.make_latest, 'true');
-            assert.deepEqual([...uploaded.keys()], [...names, 'SHA256SUMS']);
+            assert.deepEqual([...uploaded.keys()], [...names, 'SHA256SUMS', 'update.json']);
             events.push('publish');
         },
     };
@@ -74,13 +74,25 @@ function fixture(t, existing) {
     };
 }
 
-test('publish only after both packages and their correct SHA256SUMS are uploaded', async t => {
+test('publish only after both packages, SHA256SUMS and the static update manifest are uploaded', async t => {
     const f = fixture(t);
     await f.run();
     assert.equal(f.events[0], 'create-draft');
     assert.equal(f.events.at(-1), 'publish');
     const expected = names.map(name => `${crypto.createHash('sha256').update(f.uploaded.get(name)).digest('hex')}  ${name}`).join('\n') + '\n';
     assert.equal(f.uploaded.get('SHA256SUMS').toString(), expected);
+    const update = JSON.parse(f.uploaded.get('update.json'));
+    assert.equal(update.schema_version, 1);
+    assert.equal(update.version, version);
+    assert.match(update.notes, /Patch notes/);
+    assert.doesNotMatch(update.notes, /Previous notes/);
+    assert.deepEqual(update.assets.map(a => a.name), [...names, 'SHA256SUMS']);
+    for (const asset of update.assets) {
+        const data = f.uploaded.get(asset.name);
+        assert.equal(asset.size, data.length);
+        assert.equal(asset.sha256, crypto.createHash('sha256').update(data).digest('hex'));
+        assert.equal(asset.url, `https://github.com/rhafaelcm/aero16-control-center-linux/releases/download/v${version}/${asset.name}`);
+    }
 });
 
 test('resume a draft by replacing its incomplete assets', async t => {

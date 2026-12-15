@@ -24,7 +24,6 @@ pub struct UpdatesUi {
     checking: bool,
     pub installing: bool,
     installed_version: Option<String>,
-    finished: bool,
     lock: Option<fs::File>,
     sender: mpsc::Sender<Event>,
     receiver: mpsc::Receiver<Event>,
@@ -41,7 +40,6 @@ impl Default for UpdatesUi {
             checking: false,
             installing: false,
             installed_version: None,
-            finished: false,
             lock: None,
             sender,
             receiver,
@@ -51,46 +49,24 @@ impl Default for UpdatesUi {
 
 impl UpdatesUi {
     pub fn new(ctx: &egui::Context) -> Self {
+        let ui = Self::with_initial_check(updates::load_cache(), |ui| ui.check(ctx));
+        ctx.request_repaint();
+        ui
+    }
+
+    fn with_initial_check(check: Option<Check>, start: impl FnOnce(&mut Self)) -> Self {
         let mut ui = Self {
-            check: updates::load_cache(),
+            check,
             ..Default::default()
         };
-        // Skip closely spaced automatic checks. Cached metadata alone never
-        // starts installation; the manual button can request a fresh check.
-        if ui
-            .check
-            .as_ref()
-            .is_none_or(|check| updates::automatic_check_due(check, updates::now()))
-        {
-            ui.check(ctx);
-        } else {
-            ui.finished = true;
-            if let Some(check) = ui
-                .check
-                .as_ref()
-                .filter(|check| check.retry_at > updates::now())
-            {
-                ui.error = Some(format!(
-                    "Aguardando a próxima tentativa de atualização: {} segundos.",
-                    check.retry_at.saturating_sub(updates::now())
-                ));
-            } else {
-                ui.notice = Some(
-                    "Consulta automática recente. Use Verificar atualizações para consultar novamente."
-                        .into(),
-                );
-            }
-        }
-        ctx.request_repaint();
+        // Exactly one check per visible application launch; retries still
+        // respect server pauses. Results only notify, never install.
+        start(&mut ui);
         ui
     }
 
     fn display_version(&self) -> &str {
         self.installed_version.as_deref().unwrap_or(VERSION)
-    }
-
-    pub fn background_finished(&self) -> bool {
-        self.finished && !self.checking && !self.installing && !self.open
     }
 
     fn acquire_lock(&mut self) -> anyhow::Result<bool> {
@@ -128,17 +104,14 @@ impl UpdatesUi {
             Ok(false) => {
                 self.notice =
                     Some("Outra janela já está verificando ou instalando uma atualização.".into());
-                self.finished = true;
                 return;
             }
             Err(error) => {
                 self.error = Some(format!("{error:#}"));
-                self.finished = true;
                 return;
             }
         }
         self.checking = true;
-        self.finished = false;
         let sender = self.sender.clone();
         let ctx = ctx.clone();
         thread::spawn(move || {
@@ -150,16 +123,19 @@ impl UpdatesUi {
 
     // Keep the decision separate from process creation so CI can exercise it
     // without starting a network request, pkexec or a package manager.
-    fn accept_check(&mut self, result: Result<Check, String>) -> bool {
+    fn accept_check(&mut self, result: Result<Check, String>) {
         self.checking = false;
-        self.finished = true;
         self.notice = None;
+        self.lock.take();
         match result {
             Ok(check) => {
                 let available = check.available();
                 self.error = None;
                 self.notice = Some(if available {
-                    "Atualização encontrada. Preparando a instalação…".into()
+                    format!(
+                        "Atualização disponível: versão {}",
+                        check.latest.as_deref().unwrap_or("—")
+                    )
                 } else if check.latest.is_none() {
                     "Ainda não há uma versão estável publicada.".into()
                 } else if !check.package_available {
@@ -168,22 +144,19 @@ impl UpdatesUi {
                     "Você está usando a versão mais recente.".into()
                 });
                 self.check = Some(check);
-                if !available {
-                    self.lock.take();
-                }
-                available
             }
             Err(error) => {
                 // Do not install from a stale successful check after a failure.
+                if let Some(check) = &mut self.check {
+                    check.last_error = Some(error.clone());
+                }
                 self.error = Some(error);
-                self.lock.take();
-                false
             }
         }
     }
 
     fn install(&mut self, ctx: &egui::Context) {
-        if self.installing || self.error.is_some() {
+        if self.installing || self.checking {
             return;
         }
         let Some(version) = self
@@ -196,7 +169,7 @@ impl UpdatesUi {
         };
         if !std::path::Path::new(updates::HELPER).is_file() {
             self.error = Some(
-                "Instale o pacote DEB ou RPM para habilitar as atualizações automáticas.".into(),
+                "Instale o pacote DEB ou RPM para habilitar a instalação pela interface.".into(),
             );
             self.open = true;
             self.lock.take();
@@ -225,7 +198,7 @@ impl UpdatesUi {
                 fs::create_dir_all(&cache)?;
                 let log = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(cache.join("install.log"))?;
                 // Regular descriptors survive the old GUI binary being replaced.
-                let status = Command::new("/usr/bin/pkexec").args([updates::HELPER, "--target-version", &version])
+                let status = updates::installation_command(&version)
                     .stdin(Stdio::null()).stdout(Stdio::from(log.try_clone()?)).stderr(Stdio::from(log)).status()?;
                 anyhow::ensure!(status.success(), "A atualização foi cancelada ou falhou. Consulte install.log no cache do aplicativo e tente novamente.");
                 Ok(version)
@@ -238,14 +211,9 @@ impl UpdatesUi {
     pub fn logic(&mut self, ctx: &egui::Context) {
         while let Ok(event) = self.receiver.try_recv() {
             match event {
-                Event::Checked(result) => {
-                    if self.accept_check(result) {
-                        self.install(ctx);
-                    }
-                }
+                Event::Checked(result) => self.accept_check(result),
                 Event::Installed(result) => {
                     self.installing = false;
-                    self.finished = true;
                     self.lock.take();
                     self.open = true;
                     match result {
@@ -282,27 +250,63 @@ impl UpdatesUi {
 
     pub fn toolbar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(20, 9)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(format!("Versão instalada: v{}", self.display_version())).strong());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = if self.installing { "Instalando atualização…" }
-                        else if self.checking { "Verificando atualizações…" }
-                        else { "Verificar atualizações" };
-                    if ui.add_enabled(!self.checking && !self.installing && self.installed_version.is_none(), egui::Button::new(label))
-                        .on_hover_text("Busca a última versão e inicia o download e a instalação. O Linux poderá solicitar autenticação.").clicked() {
-                        self.check(&ctx);
-                    }
-                    if ui.button("Sobre").clicked() { self.open = true; }
-                    if self.checking || self.installing { ui.spinner(); }
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(20, 9))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Versão instalada: v{}",
+                            self.display_version()
+                        ))
+                        .strong(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let label = if self.installing {
+                            "Instalando atualização…"
+                        } else if self.checking {
+                            "Verificando atualizações…"
+                        } else {
+                            "Verificar atualizações"
+                        };
+                        if ui
+                            .add_enabled(
+                                !self.checking
+                                    && !self.installing
+                                    && self.installed_version.is_none(),
+                                egui::Button::new(label),
+                            )
+                            .on_hover_text(
+                                "Consulta a última versão disponível, sem baixar ou instalar.",
+                            )
+                            .clicked()
+                        {
+                            self.check(&ctx);
+                        }
+                        if ui.button("Sobre").clicked() {
+                            self.open = true;
+                        }
+                        if self.checking || self.installing {
+                            ui.spinner();
+                        }
+                    });
                 });
+                if let Some(error) = &self.error {
+                    ui.colored_label(egui::Color32::LIGHT_RED, error);
+                } else if let Some(notice) = &self.notice {
+                    ui.weak(notice);
+                }
+                self.update_button(ui);
             });
-            if let Some(error) = &self.error {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
-            } else if let Some(notice) = &self.notice {
-                ui.weak(notice);
-            }
-        });
+    }
+
+    fn update_button(&mut self, ui: &mut egui::Ui) {
+        if self.installed_version.is_none() && self.check.as_ref().is_some_and(Check::available)
+            && ui.add_enabled(!self.checking && !self.installing, egui::Button::new("Atualizar agora"))
+                .on_hover_text("Baixa, verifica e instala a versão escolhida. O Linux poderá solicitar autenticação.")
+                .clicked() {
+                self.install(ui.ctx());
+        }
     }
 
     pub fn draw(&mut self, ctx: &egui::Context) {
@@ -340,11 +344,14 @@ impl UpdatesUi {
                 if self.checking { ui.horizontal(|ui| { ui.spinner(); ui.label("Consultando o GitHub…"); }); }
                 if self.installing {
                     ui.horizontal(|ui| { ui.spinner(); ui.label("Aguarde a autenticação e a instalação pelo sistema…"); });
-                } else if self.installed_version.is_none() && ui.button("Verificar e instalar atualização").clicked() {
-                    self.check(ctx);
+                } else if self.installed_version.is_none() {
+                    if ui.add_enabled(!self.checking, egui::Button::new("Verificar atualizações")).clicked() {
+                        self.check(ctx);
+                    }
+                    self.update_button(ui);
                 }
                 ui.add_space(8.0);
-                ui.weak("A verificação ocorre no login e ao abrir o aplicativo, com intervalo automático de 15 minutos. A consulta manual respeita pausas pedidas pelo servidor. A instalação exige autorização administrativa pelo Linux.");
+                ui.weak("A consulta ocorre uma vez a cada abertura desta interface ou pelo botão Verificar atualizações. Download e instalação só começam ao clicar em Atualizar agora. Pausas pedidas pelo servidor são respeitadas.");
             });
         if !self.installing {
             self.open = open;
@@ -370,37 +377,62 @@ mod tests {
     }
 
     #[test]
-    fn only_a_successful_fresh_check_can_start_automatic_installation() {
-        let mut ui = UpdatesUi {
-            check: Some(newer()),
-            ..Default::default()
-        };
-        assert!(!ui.accept_check(Err("offline".into())));
+    fn completed_checks_only_notify_and_never_start_installation() {
+        let ctx = egui::Context::default();
+        let mut ui = UpdatesUi::default();
+        ui.sender.send(Event::Checked(Ok(newer()))).unwrap();
+        ui.logic(&ctx);
+        assert!(ui.check.as_ref().unwrap().available());
+        assert!(ui
+            .notice
+            .as_ref()
+            .unwrap()
+            .contains("Atualização disponível"));
+        assert!(!ui.installing);
+        assert!(!ui.open);
+        assert!(ui.lock.is_none());
+        ui.sender
+            .send(Event::Checked(Err("offline".into())))
+            .unwrap();
+        ui.logic(&ctx);
+        assert!(!ui.check.as_ref().unwrap().available());
         assert!(ui.error.is_some());
-        assert!(ui.background_finished());
-        assert!(ui.accept_check(Ok(newer())));
-        assert!(ui.error.is_none());
-        let mut missing = newer();
-        missing.package_available = false;
-        assert!(!ui.accept_check(Ok(missing)));
-        let mut current = newer();
-        current.latest = Some(VERSION.into());
-        assert!(!ui.accept_check(Ok(current)));
+        assert!(!ui.installing);
     }
 
     #[test]
-    fn background_exits_without_an_update_and_stays_for_authentication() {
-        let mut ui = UpdatesUi::default();
-        assert!(!ui.background_finished());
-        let mut check = newer();
-        check.latest = Some(VERSION.into());
-        assert!(!ui.accept_check(Ok(check)));
-        assert!(ui.background_finished());
-        ui.installing = true;
-        assert!(!ui.background_finished());
-        ui.installing = false;
-        ui.open = true;
-        assert!(!ui.background_finished());
+    fn every_opening_requests_one_check_even_with_a_recent_cache() {
+        let ctx = egui::Context::default();
+        let mut requests = 0;
+        for _ in 0..2 {
+            let mut ui = UpdatesUi::with_initial_check(Some(newer()), |_| requests += 1);
+            for _ in 0..3 {
+                ui.logic(&ctx);
+                ctx.run_ui(Default::default(), |panel| ui.toolbar(panel))
+                    .drop_without_applying_deltas();
+            }
+        }
+        assert_eq!(requests, 2);
+    }
+
+    #[test]
+    fn cancelled_installation_never_retries_automatically() {
+        let ctx = egui::Context::default();
+        let mut ui = UpdatesUi {
+            check: Some(newer()),
+            installing: true,
+            ..Default::default()
+        };
+        ui.sender
+            .send(Event::Installed(Err("Autenticação cancelada".into())))
+            .unwrap();
+        for _ in 0..3 {
+            ui.logic(&ctx);
+        }
+        assert!(!ui.installing);
+        assert!(ui.error.as_ref().unwrap().contains("cancelada"));
+        assert!(ui.installed_version.is_none());
+        assert!(ui.receiver.try_recv().is_err());
     }
 
     #[test]

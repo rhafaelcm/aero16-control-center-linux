@@ -2,6 +2,20 @@
 
 Este projeto usa versionamento semântico e tags `vMAJOR.MINOR.PATCH`.
 
+## [1.2.2] - 2026-12-15
+
+### Alterado
+
+- Uma consulta a cada abertura da interface, sem intervalo normal de 15 minutos; consultas adicionais somente pelo botão Verificar atualizações.
+- Atualizações disponíveis são apenas anunciadas. Download, autenticação e instalação começam somente pelo botão Atualizar agora ou pelo comando explícito de atualização no terminal.
+- Removidos o modo de janela oculta, o argumento `--background-update` e a entrada de atualização no login. O DEB remove a configuração antiga durante o upgrade; o RPM deixa de distribuir o arquivo.
+- Pausas por falhas e limitações do servidor continuam persistidas entre aberturas; o fluxo `update.json`, as verificações de integridade e o serviço de ventilação são preservados.
+
+### Adicionado
+
+- `aero16ctl update`: consulta e instala a versão nova usando o mesmo auxiliar da interface, sem depender do serviço de ventilação. Com `sudo`, não solicita autenticação gráfica.
+- Cobertura no Actions para notificações sem instalação, reabertura da interface, cancelamento, exclusão de instalações concorrentes e migração do autostart antigo em DEB e RPM.
+
 ## [1.2.1] - 2026-12-14
 
 ### Corrigido

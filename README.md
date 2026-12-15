@@ -21,7 +21,8 @@ Aplicação nativa em **Rust** para monitorar e controlar a ventilação do Giga
 - Interface responsiva, sem executar a janela como administrador.
 - Serviço habilitado automaticamente na instalação, com proteção térmica no modo manual.
 - Versão instalada e botão de atualização sempre visíveis na tela principal.
-- Verificação de Releases ao entrar na sessão e ao abrir o aplicativo, com instalação automática e autenticação administrativa pelo Linux.
+- Consulta de atualizações a cada abertura da interface, com aviso de versão pendente e instalação somente por Atualizar agora.
+- Verificação e instalação pelo terminal com `aero16ctl check-updates` e `aero16ctl update`.
 - Instalação, atualização e remoção gerenciadas pelo sistema de pacotes.
 
 ## Compatibilidade
@@ -48,13 +49,13 @@ Baixe o pacote da sua distribuição em **[Releases](https://github.com/rhafaelc
 ### Ubuntu, Kubuntu e Debian
 
 ```bash
-sudo apt install ./aero16-control-center-linux_1.2.1_amd64.deb
+sudo apt install ./aero16-control-center-linux_1.2.2_amd64.deb
 ```
 
 ### Fedora
 
 ```bash
-sudo dnf install ./aero16-control-center-linux-1.2.1-1.x86_64.rpm
+sudo dnf install ./aero16-control-center-linux-1.2.2-1.x86_64.rpm
 ```
 
 O pacote instala a aplicação no menu como **Aero 16 Control Center**, seu ícone e o serviço **`aero16-control-center-linux.service`**. Na primeira instalação o serviço é habilitado no boot e iniciado. A interface não abre automaticamente durante a instalação.
@@ -100,17 +101,32 @@ As configurações são estados do EC em execução; não há garantia de persis
 
 ## Atualizações
 
-A barra fixa no topo mostra **Versão instalada** e o botão **Verificar atualizações**, mesmo quando o restante da janela estiver rolado. O botão consulta a última Release estável e, se houver uma versão compatível mais recente, inicia o download e a instalação. A área **Sobre** exibe detalhes, notas e mensagens da operação.
+A barra fixa no topo mostra **Versão instalada**, **Verificar atualizações** e, quando há versão nova disponível, **Atualizar agora**. Consultar apenas informa o resultado. Download, autenticação e instalação só começam quando o usuário clica em **Atualizar agora**. A área **Sobre** exibe detalhes e notas da versão.
 
-Ao abrir o aplicativo e ao entrar na sessão gráfica, o verificador consulta quando a última verificação automática já tem pelo menos 15 minutos. O botão manual solicita uma consulta nova, respeitando pausas pedidas pelo servidor. O verificador de login encerra silenciosamente quando não há atualização, a consulta foi recente ou a rede está indisponível. Quando encontra uma versão nova em uma consulta válida, abre a janela e inicia a instalação. O Linux poderá pedir a senha de administrador; o aplicativo não contorna essa autorização. A entrada pode ser desativada nas configurações de inicialização automática do ambiente gráfico.
+Cada abertura da interface faz uma consulta, sem intervalo normal entre consultas bem-sucedidas. Trocar de aba, abrir Sobre ou restaurar a janela não provoca outra consulta; o botão **Verificar atualizações** permite consultar novamente. Pausas por falhas ou limitações do servidor são respeitadas, inclusive entre reaberturas. Não há verificador de atualizações no login nem quando a interface está fechada.
+
+Também é possível usar o terminal, sem abrir a interface ou conectar ao serviço de ventilação:
+
+```bash
+# Consulta e imprime JSON; não instala:
+aero16ctl check-updates
+# Consulta e solicita instalação da versão mais recente:
+aero16ctl update
+# Autenticação inteiramente pelo terminal:
+sudo aero16ctl update
+```
+
+Executar `update` é a solicitação explícita de instalação. Sem privilégios, o Linux solicita autenticação; com `sudo`, o mesmo auxiliar é executado diretamente. Se a versão atual já for a mais recente, o comando encerra com sucesso sem instalar. Cancelamentos e falhas retornam erro, sem nova tentativa automática.
 
 O aplicativo consulta o manifesto estático em **[update.json](https://github.com/rhafaelcm/aero16-control-center-linux/releases/latest/download/update.json)**. A interface e o auxiliar administrativo não usam a API REST do GitHub nem precisam de token. Esse endereço usa o formato de [download da última release documentado pelo GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases); o conteúdo JSON é um formato versionado deste projeto.
 
 O auxiliar baixa novamente o manifesto, fixado à tag solicitada, sem confiar em URLs ou hashes enviados pela interface. Ele busca o pacote exclusivamente nos Releases deste projeto, confere nomes, tamanhos, SHA-256 e `SHA256SUMS`, valida identidade, arquitetura e versão, e chama `apt` ou `dnf`. Após a autenticação, o processo não exige comandos no terminal. Uma falha de consulta não interrompe o controle das ventoinhas. Uma consulta antiga em cache não inicia a instalação, e atualizações concorrentes são bloqueadas.
 
-Versões até 1.2.0 ainda usam a API anterior. Se o GitHub estiver bloqueando suas consultas, a primeira instalação da 1.2.1 precisa ser feita pelo pacote baixado no navegador; a correção passa a valer após essa atualização. Não é necessário um arquivo `.zsync` para este fluxo.
+Versões até 1.2.0 ainda usam a API anterior. Se o GitHub estiver bloqueando suas consultas, a primeira instalação de uma versão com esse fluxo precisa ser feita pelo pacote baixado no navegador; a correção passa a valer após essa atualização. Não é necessário um arquivo `.zsync` para este fluxo.
 
-O atualizador e a verificação no login exigem uma primeira instalação por DEB/RPM. A instalação manual legada chamada **Aero Control** não contém esses componentes e não passa a atualizar por reiniciar o computador. Faça a [migração inicial](docs/MIGRATION.md) para usar esse fluxo. Após uma atualização, o aplicativo reabre automaticamente para carregar a nova interface; se isso falhar, a janela oferece **Reabrir aplicativo**.
+A instalação de atualizações pela interface ou CLI exige uma primeira instalação por DEB/RPM. A instalação manual legada chamada **Aero Control** não contém esses componentes. Faça a [migração inicial](docs/MIGRATION.md) para usar esse fluxo. Após uma atualização, o aplicativo reabre automaticamente para carregar a nova interface; se isso falhar, a janela oferece **Reabrir aplicativo**.
+
+Desde a 1.2.2, o pacote remove o autostart antigo. O argumento `--background-update` não existe mais; entradas pessoais antigas com esse argumento encerram com erro, sem abrir a interface ou consultar a rede. O serviço de ventilação continua independente e pode iniciar no boot.
 
 Origem oficial: **https://github.com/rhafaelcm/aero16-control-center-linux/releases**.
 

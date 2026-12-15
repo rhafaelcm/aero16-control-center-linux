@@ -51,8 +51,10 @@ O checksum do próprio `update.json` não é incluído nele; a origem do manifes
 é o endereço HTTPS oficial, e os hashes conferem a integridade dos arquivos
 associados. Isso não é uma assinatura digital independente do GitHub.
 
-Verificações automáticas têm intervalo de 15 minutos. A consulta manual
-ignora esse intervalo normal, mas respeita a pausa persistida após erros.
+Desde a versão 1.2.2, há uma consulta por abertura da interface e por solicitação
+manual, sem intervalo normal de 15 minutos. Encontrar atualização apenas avisa;
+a instalação exige Atualizar agora ou `aero16ctl update`. Não há autostart de
+atualizações. Tanto a interface quanto o terminal respeitam a pausa persistida após erros.
 Respostas HTTP 403, 429 e 503 podem informar `Retry-After` em segundos e
 `X-RateLimit-Reset`; na ausência desses valores, aplica-se uma pausa de
 60 segundos. Outros erros também recebem uma pausa local de 60 segundos.
@@ -66,6 +68,7 @@ publique uma nova versão. Tags de pré-lançamento não são publicadas pelo fl
 estável nem oferecidas pelo atualizador.
 
 Os pacotes são montados nativamente sobre Ubuntu 24.04 e Fedora 44 em x86_64.
-A CI testa instalação/reinstalação/remoção em contêineres, além de testar os hooks
+A CI testa instalação/reinstalação/remoção e upgrade de uma configuração antiga
+de autostart em contêineres DEB e RPM, além de testar os hooks
 com comandos systemd isolados. A validação do EC exige o notebook real e não
 roda automaticamente no Actions.

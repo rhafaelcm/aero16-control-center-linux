@@ -3,7 +3,7 @@
 aero16ctl \- monitor and control Aero 16 cooling
 .SH SYNOPSIS
 .B aero16ctl
-.RI [ status " [" --json "] | quiet | normal | gaming | manual " intensity " | check-updates ]"
+.RI [ status " [" --json "] | quiet | normal | gaming | manual " intensity " | check-updates | update ]"
 .SH DESCRIPTION
 Controls the privileged Aero 16 Control Center service over system D-Bus.
 The validated model is GIGABYTE AERO 16 KE5 / P86VE / BIOS FB12.
@@ -24,6 +24,16 @@ cooling intensity, not a fan-off command.
 .TP
 .B check-updates
 Check the official stable GitHub release and refresh the local cache.
+Prints JSON without installing. This command does not connect to the cooling service.
+.TP
+.B update
+Check for a newer compatible release and request installation using the same
+privileged helper as the desktop. Requests system authentication unless already
+running as root. No additional application confirmation is required.
+Exits successfully without installing when the current version is up to date.
+Cancellation and failures return a nonzero exit status.
+Use sudo aero16ctl update for authentication entirely in the terminal.
+The command does not open the desktop or connect to the cooling service.
 .TP
 .B --version
 Print the application version without connecting to D-Bus.

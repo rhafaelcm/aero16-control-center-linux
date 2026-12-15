@@ -3,7 +3,7 @@
 aero16-control-center-linux \- native Aero 16 cooling desktop application
 .SH SYNOPSIS
 .B aero16-control-center-linux
-.RI [ --version " | " --help " | " --background-update " | " --screenshot " " path.png ]
+.RI [ --version " | " --help " | " --screenshot " " path.png ]
 .SH DESCRIPTION
 Displays temperatures and separate RPMs, and offers Quiet, Normal, Gaming
 and linked Manual controls. Editing the slider does not apply changes:
@@ -11,8 +11,11 @@ select Apply profile or press Ctrl+Enter.
 Closing the window keeps the applied profile.
 .PP
 The fixed toolbar displays the installed version and a manual update button.
-Stable releases are checked on launch and at graphical login. A newer compatible
-package is downloaded, verified and installed with system authentication.
+Stable releases are checked once per application launch, and on request using
+Check for updates. A new version is announced without downloading or installing.
+Only Update now starts download, verification and installation with system authentication.
+There is no login updater or fixed interval between successful launch checks.
+Server-requested pauses and failure backoff are respected.
 The application reopens after a successful update.
 .SH OPTIONS
 .TP
@@ -21,10 +24,6 @@ Print the version and exit without accessing hardware.
 .TP
 .B --help
 Print command usage.
-.TP
-.B --background-update
-Check updates in a hidden window. Exit if no update is available or the
-network is unavailable. Show the window when installation requires attention.
 .TP
 .B --screenshot path.png
 Capture this application's rendered window and close it. Does not apply

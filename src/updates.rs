@@ -18,7 +18,6 @@ pub const HELPER: &str = "/usr/libexec/aero16-control-center-linux/update-helper
 pub const MANIFEST_URL: &str =
     "https://github.com/rhafaelcm/aero16-control-center-linux/releases/latest/download/update.json";
 const MAX_PACKAGE: u64 = 256 * 1024 * 1024;
-const AUTOMATIC_INTERVAL: u64 = 15 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -247,18 +246,13 @@ fn summarize(manifest: Option<Manifest>, format: Option<Format>) -> Result<Check
 pub fn check() -> Result<Check> {
     summarize(fetch_manifest(MANIFEST_URL)?, Format::detect().ok())
 }
-/// Cached display data never authorizes installation. Automatic checks may be
-/// skipped briefly; manual checks still respect a server-requested pause.
-pub fn automatic_check_due(check: &Check, current: u64) -> bool {
-    current >= check.retry_at
-        && (check.last_error.is_some()
-            || current
-                .checked_sub(check.checked_at)
-                .is_none_or(|age| age >= AUTOMATIC_INTERVAL))
+fn retry_pending(check: &Check, current: u64) -> bool {
+    check.retry_at > current
 }
 
+/// Always fetch fresh metadata unless a previous failure requires a pause.
 pub fn check_and_cache() -> Result<Check> {
-    if let Some(check) = load_cache().filter(|c| c.retry_at > now()) {
+    if let Some(check) = load_cache().filter(|c| retry_pending(c, now())) {
         return Err(RetryLater(check.retry_at).into());
     }
     match check() {
@@ -421,6 +415,70 @@ fn verify_metadata(file: &Path, format: Format, version: &Version) -> Result<()>
     );
     Ok(())
 }
+
+fn installer_command(version: &str, privileged: bool) -> Command {
+    let mut command = if privileged {
+        Command::new(HELPER)
+    } else {
+        let mut command = Command::new("/usr/bin/pkexec");
+        command.arg(HELPER);
+        command
+    };
+    command.args(["--target-version", version]);
+    command
+}
+
+/// Both desktop and terminal use the same privileged helper and install lock.
+pub fn installation_command(version: &str) -> Command {
+    installer_command(version, unsafe { libc::geteuid() } == 0)
+}
+
+fn update_with(check: Check, installer: impl FnOnce(&str) -> Result<()>) -> Result<Option<String>> {
+    ensure!(
+        check.last_error.is_none(),
+        "A consulta de atualização falhou"
+    );
+    if !check.available() {
+        ensure!(
+            check.package_available,
+            "Não há pacote de atualização compatível disponível"
+        );
+        return Ok(None);
+    }
+    let version = check.latest.context("Versão de atualização ausente")?;
+    installer(&version)?;
+    Ok(Some(version))
+}
+
+/// Explicit terminal update request: a check alone never calls this function.
+pub fn update() -> Result<Option<String>> {
+    update_with(check_and_cache()?, |version| {
+        ensure!(
+            Path::new(HELPER).is_file(),
+            "Instale o pacote DEB ou RPM para habilitar as atualizações"
+        );
+        let status = installation_command(version).status()?;
+        ensure!(
+            status.success(),
+            "A atualização foi cancelada ou falhou ({status})"
+        );
+        Ok(())
+    })
+}
+
+fn acquire_install_lock(path: &Path) -> Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)?;
+    fs2::FileExt::try_lock_exclusive(&lock)
+        .context("Outra atualização já está em andamento. Aguarde e tente novamente.")?;
+    Ok(lock)
+}
 /// Privileged entrypoint. The caller can choose only a newer stable version;
 /// URLs, staging paths and package-manager commands are not caller-controlled.
 pub fn install(version_text: &str) -> Result<()> {
@@ -434,7 +492,7 @@ pub fn install(version_text: &str) -> Result<()> {
         "Apenas versões estáveis são aceitas"
     );
     let format = Format::detect()?;
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
     let base = Path::new("/var/cache/aero16-control-center-linux");
     fs::DirBuilder::new()
         .mode(0o700)
@@ -451,15 +509,7 @@ pub fn install(version_text: &str) -> Result<()> {
         metadata.is_dir() && metadata.uid() == 0 && metadata.mode() & 0o022 == 0,
         "Diretório de atualização inseguro"
     );
-    let install_lock = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(base.join("install.lock"))?;
-    fs2::FileExt::try_lock_exclusive(&install_lock)
-        .context("Outra atualização já está em andamento. Aguarde e tente novamente.")?;
+    let _install_lock = acquire_install_lock(&base.join("install.lock"))?;
     ensure!(
         version > installed_version(format)?,
         "A versão solicitada não é mais recente que a instalada"
@@ -599,20 +649,77 @@ mod tests {
     }
 
     #[test]
-    fn automatic_checks_observe_the_interval_and_server_pause() {
+    fn fresh_checks_are_not_delayed_but_failure_pauses_are_preserved() {
         let mut check = summarize(None, None).unwrap();
         check.checked_at = 1000;
-        assert!(!automatic_check_due(&check, 1001));
-        assert!(automatic_check_due(&check, 1900));
-        assert!(automatic_check_due(&check, 999)); // clock moved backwards
+        assert!(!retry_pending(&check, 1000));
+        assert!(!retry_pending(&check, 1001));
         check.last_error = Some("temporarily unavailable".into());
         check.retry_at = 2000;
-        assert!(!automatic_check_due(&check, 1999));
-        assert!(automatic_check_due(&check, 2000));
+        assert!(retry_pending(&check, 1999));
+        assert!(!retry_pending(&check, 2000));
         assert_eq!(retry_time(Some("120"), None, 1000), 1120);
         assert_eq!(retry_time(Some("120"), Some("1300"), 1000), 1300);
         assert_eq!(retry_time(None, None, 1000), 1060);
     }
+
+    #[test]
+    fn terminal_updates_only_install_new_versions_and_propagate_cancellation() {
+        let current = Version::parse(crate::VERSION).unwrap();
+        let check = summarize(Some(manifest_fixture(&current)), Some(Format::Deb)).unwrap();
+        assert!(
+            update_with(check, |_| panic!("current version must not install"))
+                .unwrap()
+                .is_none()
+        );
+        let next = Version::new(current.major, current.minor + 1, 0);
+        let check = summarize(Some(manifest_fixture(&next)), Some(Format::Deb)).unwrap();
+        let mut requests = Vec::new();
+        assert_eq!(
+            update_with(check, |version| {
+                requests.push(version.to_owned());
+                Ok(())
+            })
+            .unwrap(),
+            Some(next.to_string())
+        );
+        assert_eq!(requests, vec![next.to_string()]);
+        let check = summarize(Some(manifest_fixture(&next)), Some(Format::Deb)).unwrap();
+        let mut attempts = 0;
+        assert!(update_with(check, |_| {
+            attempts += 1;
+            anyhow::bail!("cancelled")
+        })
+        .is_err());
+        assert_eq!(attempts, 1);
+    }
+
+    #[test]
+    fn terminal_and_desktop_use_one_helper_with_optional_authentication() {
+        let regular = installer_command("1.2.2", false);
+        assert_eq!(regular.get_program(), "/usr/bin/pkexec");
+        assert_eq!(
+            regular.get_args().collect::<Vec<_>>(),
+            [HELPER, "--target-version", "1.2.2"]
+        );
+        let root = installer_command("1.2.2", true);
+        assert_eq!(root.get_program(), HELPER);
+        assert_eq!(
+            root.get_args().collect::<Vec<_>>(),
+            ["--target-version", "1.2.2"]
+        );
+    }
+
+    #[test]
+    fn the_shared_installation_lock_excludes_concurrent_requests() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("install.lock");
+        let first = acquire_install_lock(&path).unwrap();
+        assert!(acquire_install_lock(&path).is_err());
+        drop(first);
+        assert!(acquire_install_lock(&path).is_ok());
+    }
+
     #[test]
     fn reject_corrupt_or_missing_checksums_and_untrusted_urls() {
         let file = tempfile::NamedTempFile::new().unwrap();

@@ -7,7 +7,9 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if args == ["--help"] {
-        println!("aero16ctl [status [--json]|quiet|normal|gaming|manual 0..100|check-updates]");
+        println!(
+            "aero16ctl [status [--json]|quiet|normal|gaming|manual 0..100|check-updates|update]"
+        );
         return Ok(());
     }
     if args == ["check-updates"] {
@@ -15,6 +17,13 @@ fn main() -> Result<()> {
             "{}",
             serde_json::to_string_pretty(&aero16_control_center_linux::updates::check_and_cache()?)?
         );
+        return Ok(());
+    }
+    if args == ["update"] {
+        match aero16_control_center_linux::updates::update()? {
+            Some(version) => println!("Versão {version} instalada com sucesso."),
+            None => println!("Você já está usando a versão mais recente."),
+        }
         return Ok(());
     }
     let client = Client::new()?;
@@ -57,7 +66,7 @@ fn main() -> Result<()> {
             client.set_fan_mode(FanMode::Fixed)?;
         }
         _ => bail!(
-            "Usage: aero16ctl [status [--json]|quiet|normal|gaming|manual 0..100|check-updates]"
+            "Usage: aero16ctl [status [--json]|quiet|normal|gaming|manual 0..100|check-updates|update]"
         ),
     }
     Ok(())

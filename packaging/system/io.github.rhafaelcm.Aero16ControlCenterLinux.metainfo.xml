@@ -13,5 +13,5 @@
   <url type="vcs-browser">https://github.com/rhafaelcm/aero16-control-center-linux</url>
   <provides><binary>aero16-control-center-linux</binary></provides>
   <content_rating type="oars-1.1"/>
-  <releases><release version="@VERSION@" date="@DATE@"><description><p>Visible version and update controls, automatic verified updates at login, and linked cooling controls for the validated Aero 16 KE5.</p></description></release></releases>
+  <releases><release version="@VERSION@" date="@DATE@"><description><p>Update notifications on application launch, user-requested installation from the desktop or terminal, and linked cooling controls for the validated Aero 16 KE5.</p></description></release></releases>
 </component>

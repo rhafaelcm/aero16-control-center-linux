@@ -166,7 +166,6 @@ fn muted(text: &str, size: f32) -> RichText {
 
 struct AeroApp {
     supported: bool,
-    background: bool,
     releases: gui_updates::UpdatesUi,
     model: Model,
     dashboard: gui_dashboard::Panel,
@@ -179,7 +178,7 @@ struct AeroApp {
 }
 
 impl AeroApp {
-    fn new(ctx: &egui::Context, capture: Option<PathBuf>, background: bool) -> Self {
+    fn new(ctx: &egui::Context, capture: Option<PathBuf>) -> Self {
         configure_style(ctx);
         let supported = desktop::check_hardware();
         let mut model = Model::default();
@@ -188,7 +187,6 @@ impl AeroApp {
         }
         Self {
             supported: supported.is_ok(),
-            background,
             releases: if capture.is_some() {
                 gui_updates::UpdatesUi::default()
             } else {
@@ -196,7 +194,7 @@ impl AeroApp {
             },
             model,
             dashboard: gui_dashboard::Panel::default(),
-            worker: (supported.is_ok() && !background).then(|| Worker::new(ctx.clone())),
+            worker: supported.is_ok().then(|| Worker::new(ctx.clone())),
             capture,
             capture_done: Arc::new(AtomicBool::new(false)),
             started: Instant::now(),
@@ -565,17 +563,6 @@ impl AeroApp {
 impl eframe::App for AeroApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.releases.logic(ctx);
-        if self.background {
-            if self.releases.open {
-                self.background = false;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                if self.supported {
-                    self.worker = Some(Worker::new(ctx.clone()));
-                }
-            } else if self.releases.background_finished() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-        }
         if let Some(worker) = &self.worker {
             while let Ok(update) = worker.updates.try_recv() {
                 self.dashboard.receive(update.dashboard);
@@ -710,6 +697,19 @@ fn save_png(path: &std::path::Path, image: &egui::ColorImage) -> anyhow::Result<
     Ok(())
 }
 
+fn capture_arguments(mut args: impl Iterator<Item = String>) -> anyhow::Result<Option<PathBuf>> {
+    let capture = match args.next().as_deref() {
+        None => None,
+        Some("--screenshot") => Some(PathBuf::from(
+            args.next()
+                .ok_or_else(|| anyhow::anyhow!("missing screenshot path"))?,
+        )),
+        Some(_) => anyhow::bail!("Usage: aero16-control-center-linux [--screenshot PATH]"),
+    };
+    anyhow::ensure!(args.next().is_none(), "too many arguments");
+    Ok(capture)
+}
+
 fn main() -> anyhow::Result<()> {
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!(
@@ -719,29 +719,12 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     if std::env::args().nth(1).as_deref() == Some("--help") {
-        println!("Usage: aero16-control-center-linux [--version | --help | --background-update | --screenshot PATH]");
+        println!("Usage: aero16-control-center-linux [--version | --help | --screenshot PATH]");
         return Ok(());
     }
-    let mut args = std::env::args().skip(1);
-    let mut background = false;
-    let capture = match args.next().as_deref() {
-        None => None,
-        Some("--background-update") => {
-            background = true;
-            None
-        }
-        Some("--screenshot") => Some(PathBuf::from(
-            args.next()
-                .ok_or_else(|| anyhow::anyhow!("missing screenshot path"))?,
-        )),
-        Some(_) => anyhow::bail!(
-            "Usage: aero16-control-center-linux [--background-update | --screenshot PATH]"
-        ),
-    };
-    anyhow::ensure!(args.next().is_none(), "too many arguments");
+    let capture = capture_arguments(std::env::args().skip(1))?;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_visible(!background)
             .with_title("Aero 16 Control Center")
             .with_app_id("io.github.rhafaelcm.Aero16ControlCenterLinux")
             .with_icon(app_icon())
@@ -753,7 +736,7 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         "Aero 16 Control Center",
         options,
-        Box::new(move |cc| Ok(Box::new(AeroApp::new(&cc.egui_ctx, capture, background)))),
+        Box::new(move |cc| Ok(Box::new(AeroApp::new(&cc.egui_ctx, capture)))),
     )
     .map_err(|error| anyhow::anyhow!("{error}"))
 }
@@ -761,6 +744,16 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removed_background_argument_is_rejected_before_initialization() {
+        assert!(capture_arguments(["--background-update".into()].into_iter()).is_err());
+        assert!(capture_arguments(std::iter::empty()).unwrap().is_none());
+        assert_eq!(
+            capture_arguments(["--screenshot".into(), "capture.png".into()].into_iter()).unwrap(),
+            Some(PathBuf::from("capture.png"))
+        );
+    }
 
     fn app(ctx: &egui::Context) -> (AeroApp, mpsc::Receiver<Command>) {
         configure_style(ctx);
@@ -786,7 +779,6 @@ mod tests {
         (
             AeroApp {
                 supported: true,
-                background: false,
                 releases: gui_updates::UpdatesUi::default(),
                 model,
                 dashboard: gui_dashboard::Panel::default(),
